@@ -3,6 +3,7 @@
 
   const TOKEN = document.querySelector('meta[name="mappo-token"]')?.content || "";
   const ACTIONABLE_CODES = new Set(["permission_denied", "busy", "invalid_source", "read_error"]);
+  const AUTO_REFRESH_INTERVAL_MS = 60_000;
 
   const STATUS_META = {
     directory: { label: "本地目录可用", short: "", pill: "is-ok" },
@@ -4015,10 +4016,22 @@
     }
   }
 
-  async function triggerRescan() {
+  let autoRefreshTimer = null;
+  let nextAutoRefreshAt = null;
+
+  function scheduleAutoRefresh() {
+    clearTimeout(autoRefreshTimer);
+    if (nextAutoRefreshAt === null || document.hidden || state.scanning) return;
+    autoRefreshTimer = setTimeout(() => {
+      if (!document.hidden) triggerRescan({ automatic: true });
+    }, Math.max(0, nextAutoRefreshAt - Date.now()));
+  }
+
+  async function triggerRescan({ automatic = false } = {}) {
     if (state.scanning) return;
     state.scanning = true;
     state.pinUpdatesDuringScan = new Map();
+    clearTimeout(autoRefreshTimer);
     el.btnRefresh.classList.add("is-spinning");
     el.btnRefresh.setAttribute("aria-busy", "true");
     el.syncStatus.classList.remove("is-fresh");
@@ -4027,10 +4040,10 @@
     el.topProgress.classList.remove("is-finishing");
     el.topProgress.classList.add("is-loading");
 
-    const scrollY = window.scrollY;
     try {
       const payload = await api("/api/scan", { method: "POST" });
-      window.MappoSessionsPanel?.invalidateCache();
+      const scrollY = window.scrollY;
+      if (!automatic) window.MappoSessionsPanel?.invalidateCache();
       el.topProgress.classList.remove("is-loading");
       el.topProgress.classList.add("is-finishing");
       // A scan can return an older snapshot than a pin saved while it was running.
@@ -4043,7 +4056,12 @@
       window.scrollTo({ top: scrollY, behavior: "instant" });
       if (state.selectedProjectId) {
         const updated = state.projectById.get(state.selectedProjectId);
-        if (updated) renderDrawerContent(updated, false);
+        const tagInput = document.getElementById("drawer-tag-input");
+        const editingDrawer =
+          state.linkPickerOpen || tagInput?.value || (tagInput && tagInput === document.activeElement);
+        if (updated && !(automatic && editingDrawer)) {
+          renderDrawerContent(updated, false, { preserveScroll: automatic });
+        }
       } else if (state.selectedRemoteGroupKey) {
         const updatedGroup = state.remoteGroupByKey.get(state.selectedRemoteGroupKey);
         if (updatedGroup) renderRemoteGroupDrawer(updatedGroup, false);
@@ -4052,17 +4070,21 @@
     } catch (err) {
       el.topProgress.classList.remove("is-loading", "is-finishing");
       updateSyncStatus();
-      shakeElement(el.btnRefresh);
-      showToast("重新扫描未能完成，仍保留上次索引结果", {
-        sub: err.message,
-        actionLabel: "重试",
-        onAction: triggerRescan,
-      });
+      if (!automatic) {
+        shakeElement(el.btnRefresh);
+        showToast("重新扫描未能完成，仍保留上次索引结果", {
+          sub: err.message,
+          actionLabel: "重试",
+          onAction: triggerRescan,
+        });
+      }
     } finally {
       state.scanning = false;
       state.pinUpdatesDuringScan = null;
       el.btnRefresh.classList.remove("is-spinning");
       el.btnRefresh.removeAttribute("aria-busy");
+      nextAutoRefreshAt = Date.now() + AUTO_REFRESH_INTERVAL_MS;
+      scheduleAutoRefresh();
     }
   }
 
@@ -5450,7 +5472,8 @@
   });
 
   el.drawerScrim.addEventListener("click", closeDrawer);
-  el.btnRefresh.addEventListener("click", triggerRescan);
+  el.btnRefresh.addEventListener("click", () => triggerRescan());
+  document.addEventListener("visibilitychange", scheduleAutoRefresh);
   el.btnDiagnostics.addEventListener("click", () => openDiagnosticsModal(null));
   el.btnCloseDiag.addEventListener("click", closeDiagnosticsModal);
   el.diagScrim.addEventListener("click", closeDiagnosticsModal);
@@ -5742,6 +5765,12 @@
           <button type="button" class="btn btn-primary" onclick="location.reload()">重试</button>
         </div>
       </div>`;
+    } finally {
+      const now = Date.now();
+      const indexedAt = Date.parse(state.data?.indexed_at);
+      nextAutoRefreshAt ??=
+        (Number.isFinite(indexedAt) ? Math.min(indexedAt, now) : now) + AUTO_REFRESH_INTERVAL_MS;
+      scheduleAutoRefresh();
     }
   })();
 })();
