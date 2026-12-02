@@ -33,23 +33,30 @@ def codebuddy_history(inv):
 
 def codebuddy_session(inv, path):
     with inv.source("codebuddy", path):
-        found = False
+        events = []
         for label, line in session_edges(path):
             with inv.source("codebuddy", path):
                 event = json.loads(line)
-                if event.get("cwd"):
-                    source = f"{path}#{label}"
-                    row = inv.add(
-                        "codebuddy", "inferred", [event["cwd"]], source + ".cwd"
-                    )
-                    update_activity(
-                        row,
-                        activity_time(event.get("timestamp")),
-                        source + ".timestamp",
-                    )
-                    found = True
-        if not found:
+                events.append((label, event.get("cwd"), activity_time(event.get("timestamp"))))
+        root_sources = {
+            cwd: f"{path}#{label}.cwd"
+            for label, cwd, _ in events
+            if isinstance(cwd, str) and cwd
+        }
+        if not root_sources:
             inv.note("codebuddy", path, "在大小限制内的首尾事件中没有可读取的 cwd")
+            return
+        session_root = next(iter(root_sources)) if len(root_sources) == 1 else None
+        for label, cwd, stamp in events:
+            root = cwd if isinstance(cwd, str) and cwd else session_root
+            if root:
+                source = f"{path}#{label}"
+                with inv.source("codebuddy", path):
+                    row = inv.add(
+                        "codebuddy", "inferred", [root],
+                        source + ".cwd" if cwd == root else root_sources[root],
+                    )
+                    update_activity(row, stamp, source + ".timestamp")
 
 
 def session_edges(path, limit=65536):

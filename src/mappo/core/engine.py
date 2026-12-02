@@ -19,6 +19,7 @@ from mappo.providers import (
     claude,
     codebuddy_history,
     codex,
+    cursor_activity,
     detect_extension_hosts,
     dsh,
     editor,
@@ -36,6 +37,11 @@ _DIRECT_PROVIDERS = {
     "workbuddy": workbuddy,
     "claude": claude,
     "antigravity": agy,
+}
+
+_EDITOR_SESSION_PROVIDERS = {
+    "codebuddy": codebuddy_history,
+    "cursor": cursor_activity,
 }
 
 
@@ -140,8 +146,9 @@ def scan(home=None, selected=None, paths=()):
                 inv.note(agent, home / location, limits[agent], "unsupported")
             elif agent in EDITORS:
                 editor(inv, agent, EDITORS[agent])
-                if agent == "codebuddy":
-                    codebuddy_history(inv)
+                session_provider = _EDITOR_SESSION_PROVIDERS.get(agent)
+                if session_provider is not None:
+                    session_provider(inv)
             elif agent in extensions:
                 for product in EDITORS.values():
                     editor(inv, agent, product, extensions[agent])

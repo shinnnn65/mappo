@@ -57,19 +57,20 @@ def sql_paths(inv, agent, path, statement, label, kind, time_field=None):
                         )
 
 
-def dated_paths(inv, agent, path, table, root, time_field, kind, where=""):
+def dated_paths(inv, agent, path, table, root, time_field, kind, where="", *, extra_time_fields=()):
     with inv.source(agent, path):
         columns = {r[1] for r in query(path, f"PRAGMA table_info({table})")}
-        time_column = f",MAX({time_field})" if time_field in columns else ""
-        sql_paths(
-            inv,
-            agent,
-            path,
-            f"SELECT {root}{time_column} FROM {table} {where} GROUP BY {root}",
-            f"{table}.{root}",
-            kind,
-            f"{table}.{time_field}",
-        )
+        time_fields = [field for field in (time_field, *extra_time_fields) if field in columns]
+        time_columns = "".join(f", MAX({field})" for field in time_fields)
+        for workspace, *times in query(
+            path, f"SELECT {root}{time_columns} FROM {table} {where} GROUP BY {root}"
+        ):
+            if not workspace:
+                continue
+            with inv.source(agent, path):
+                row = inv.add(agent, kind, [workspace], f"{path}#{table}.{root}")
+                for field, stamp in zip(time_fields, times):
+                    update_activity(row, activity_time(stamp), f"{path}#{table}.{field}")
 
 
 def children(inv, agent, directory):

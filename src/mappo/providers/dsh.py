@@ -21,10 +21,21 @@ def dsh(inv):
         if path.suffix != ".json":
             continue
         with inv.source("dsh", path):
-            identity = read_json(path)["record"]["identity"]
+            record = read_json(path)["record"]
+            identity = record["identity"]
             row = inv.add("dsh", "inferred", [identity["cwd"]], path)
             update_activity(
                 row,
                 activity_time(identity.get("createdAt")),
                 str(path) + "#identity.createdAt",
             )
+            rows = record.get("rows") or {}
+            for name, field in (
+                ("timeContext", "lastMessageTime"),
+                ("sessionListMetadata", "lastPromptAt"),
+            ):
+                value = rows.get(name, {}).get("val")
+                if isinstance(value, dict):
+                    update_activity(
+                        row, activity_time(value.get(field)), f"{path}#{name}.{field}"
+                    )

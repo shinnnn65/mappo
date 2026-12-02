@@ -4,6 +4,7 @@ from mappo.providers.antigravity import agy
 from mappo.providers.claude import claude
 from mappo.providers.codebuddy import codebuddy_history
 from mappo.providers.codex import codex
+from mappo.providers.cursor import cursor_activity
 from mappo.providers.dsh import dsh
 from mappo.providers.editors import editor
 from mappo.providers.filesystem import filesystem
@@ -40,6 +41,7 @@ __all__ = [
     "claude",
     "codebuddy_history",
     "codex",
+    "cursor_activity",
     "detect_extension_hosts",
     "dsh",
     "editor",

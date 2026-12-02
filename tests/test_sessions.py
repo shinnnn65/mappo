@@ -9,6 +9,8 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
+from mappo.core.engine import scan
+from mappo.core.models import activity_time
 from mappo.providers.registry import EDITORS, SUPPORT
 from mappo.sessions import (
     build_handoff,
@@ -562,6 +564,76 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(cb_ide["coverage"], "meta_and_diffs")
         self.assertEqual(cb_ide["changed_files"], [str(self.repo / "src/app.ts")])
         self.assertIn("edit-sessions", cb_ide["limitations"])
+
+    def test_project_activity_includes_session_metadata_across_agents(self):
+        self._seed_codex()
+        self._seed_antigravity()
+        self._seed_cursor()
+        self._seed_codebuddy()
+        self.write(".codebuddy/projects/demo-app/updated.jsonl", "\n".join((
+            json.dumps({"cwd": str(self.repo), "timestamp": "2026-11-27T08:10:00Z"}),
+            json.dumps({"timestamp": "2026-11-27T08:20:00Z"}),
+        )))
+        self.write(".claude/history.jsonl", json.dumps({
+            "project": str(self.repo), "timestamp": "2026-11-27T04:00:00Z"
+        }))
+        self.write(".workbuddy/app/sessions.json", json.dumps({"sessions": [{
+            "workDir": str(self.repo), "resumedAt": "2026-11-27T03:00:00Z"
+        }]}))
+        self.write(".dsh/storages/session_projcache/sessions/demo.json", json.dumps({
+            "record": {
+                "identity": {"cwd": str(self.repo), "createdAt": 1795750000000},
+                "rows": {
+                    "sessionListMetadata": {"val": {"lastPromptAt": 1795763000000}},
+                    "timeContext": {"val": {"lastMessageTime": 1795763500000}},
+                },
+            },
+        }))
+        codex_db = self.home / ".codex/state_5.sqlite"
+        with closing(sqlite3.connect(codex_db)) as conn, conn:
+            conn.execute("UPDATE threads SET updated_at_ms = 1795764000555")
+
+        cursor_base = SUPPORT / EDITORS["cursor"] / "User"
+        sibling = self.repo.with_name("unrelated")
+        sibling.mkdir()
+        workspace = self.write("demo.code-workspace", json.dumps({
+            "folders": [{"path": str(self.repo)}, {"path": str(sibling)}]
+        }))
+        self.write(cursor_base / "workspaceStorage/ws-cursor-01/workspace.json",
+                   json.dumps({"workspace": workspace.as_uri()}))
+        cursor_db = self.home / cursor_base / "globalStorage/state.vscdb"
+        with closing(sqlite3.connect(cursor_db)) as conn, conn:
+            conn.execute("UPDATE composerHeaders SET lastUpdatedAt = 1795770000000")
+            conn.execute("INSERT INTO composerHeaders VALUES (?,?,?,?,?,?,?)", (
+                "draft", "ws-cursor-01", None, 1795771000000, 0, 0,
+                json.dumps({"isDraft": True}),
+            ))
+            conn.execute("INSERT INTO composerHeaders VALUES (?,?,?,?,?,?,?)", (
+                "archived", "ws-cursor-01", None, 1795763000000, 1, 0,
+                json.dumps({"trackedGitRepos": [{"repoPath": str(sibling)}]}),
+            ))
+
+        expected_sources = {
+            "codex": "threads.updated_at_ms",
+            "antigravity": "conversation_summaries.last_modified_time",
+            "cursor": "composerHeaders.lastUpdatedAt",
+            "codebuddy": "updated.jsonl#last.timestamp",
+            "claude": "history.jsonl",
+            "workbuddy": "sessions.json#resumedAt",
+            "dsh": "timeContext.lastMessageTime",
+        }
+        for agent, source in expected_sources.items():
+            with self.subTest(agent=agent):
+                project = next(
+                    row for row in scan(self.home, agent)["projects"]
+                    if row["path"] == str(self.repo)
+                )
+                self.assertIn(source, project["activity_source"])
+
+        projects = {row["path"]: row for row in scan(self.home)["projects"]}
+        self.assertEqual(projects[str(self.repo)]["last_activity"], activity_time(1795770000000))
+        self.assertEqual(projects[str(self.repo)]["agents"][0], "cursor")
+        self.assertEqual(projects[str(sibling)]["last_activity"], activity_time(1795763000000))
 
     def test_codex_rollout_fallback_filters_noise(self):
         self._seed_codex(tid="01a29999-4a3f-7893-80a8-73f1ab793f8a", with_history=False)

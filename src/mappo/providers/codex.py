@@ -49,7 +49,10 @@ def codex(inv):
                     row["native_type"] = "chatgpt_project"
                     row.setdefault("managed_roots", []).append(root_path(path))
             native_ok = True
-        dated_paths(inv, "codex", db, "threads", "cwd", "updated_at", "inferred")
+        dated_paths(
+            inv, "codex", db, "threads", "cwd", "updated_at_ms", "inferred",
+            extra_time_fields=("updated_at",),
+        )
         if native_ok:
             codex_desktop_ids(inv, base)
     if not native_ok:

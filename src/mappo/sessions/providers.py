@@ -6,9 +6,10 @@ import re
 import sqlite3
 from pathlib import Path
 
-from mappo.core.io import query, read_json, workspace_json
+from mappo.core.io import query, read_json
 from mappo.core.models import activity_time, root_path
 from mappo.providers.codebuddy import session_edges
+from mappo.providers.cursor import cursor_session_db, cursor_session_headers
 from mappo.providers.registry import EDITORS, SUPPORT
 
 _ANTIGRAVITY_DIRS = (
@@ -585,56 +586,6 @@ def read_antigravity_session(home, session):
     }
 
 
-def _cursor_workspace_map(home):
-    """Map Cursor workspaceStorage hash IDs to normalized root paths."""
-    base = home / SUPPORT / EDITORS["cursor"]
-    storage = base / "User/workspaceStorage"
-    mapping = {}
-    if not storage.is_dir():
-        return mapping
-    try:
-        entries = list(storage.iterdir())
-    except OSError:
-        return mapping
-    for folder in entries:
-        wj = folder / "workspace.json"
-        if not wj.is_file():
-            continue
-        try:
-            obj = read_json(wj)
-        except (OSError, ValueError):
-            continue
-        if not isinstance(obj, dict):
-            continue
-        roots = []
-        if obj.get("folder"):
-            norm = _safe_root(obj["folder"])
-            if norm:
-                roots.append(norm)
-        elif obj.get("workspace"):
-            ws_root = _safe_root(obj["workspace"])
-            if ws_root and os.path.isabs(ws_root) and Path(ws_root).is_file():
-                try:
-                    ws_obj = workspace_json(Path(ws_root))
-                    for item in ws_obj.get("folders") or ():
-                        if isinstance(item, dict):
-                            raw = (
-                                item["uri"]
-                                if "uri" in item
-                                else str(Path(ws_root).parent / item["path"])
-                            )
-                            norm = _safe_root(raw)
-                            if norm and norm not in roots:
-                                roots.append(norm)
-                except (OSError, ValueError, KeyError):
-                    pass
-            if not roots and ws_root:
-                roots.append(ws_root)
-        if roots:
-            mapping[folder.name] = roots
-    return mapping
-
-
 def _find_cursor_transcript(home, composer_id, roots):
     projects_dir = home / ".cursor" / "projects"
     if not projects_dir.is_dir():
@@ -662,51 +613,14 @@ def _find_cursor_transcript(home, composer_id, roots):
 
 def list_cursor_sessions(home, include_archived=False):
     """List Cursor sessions via the fast composerHeaders table (never scans cursorDiskKV)."""
-    db = home / SUPPORT / EDITORS["cursor"] / "User/globalStorage/state.vscdb"
-    if not db.is_file():
+    db = cursor_session_db(home)
+    try:
+        headers = list(cursor_session_headers(home, include_archived=include_archived))
+    except (OSError, sqlite3.Error):
         return []
-    cols = _table_columns(db, "composerHeaders")
-    if "composerId" not in cols:
-        return []
-    clauses = []
-    if not include_archived:
-        if "isSubagent" in cols:
-            clauses.append("COALESCE(isSubagent, 0) = 0")
-        if "isArchived" in cols:
-            clauses.append("COALESCE(isArchived, 0) = 0")
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    order = "lastUpdatedAt DESC" if "lastUpdatedAt" in cols else "rowid DESC"
-    rows = _safe_query(
-        db,
-        f"""SELECT composerId,
-                   {'workspaceId' if 'workspaceId' in cols else 'NULL'},
-                   {'createdAt' if 'createdAt' in cols else 'NULL'},
-                   {'lastUpdatedAt' if 'lastUpdatedAt' in cols else 'NULL'},
-                   {'isArchived' if 'isArchived' in cols else '0'},
-                   {'value' if 'value' in cols else 'NULL'}
-              FROM composerHeaders {where} ORDER BY {order}""",
-    )
-    ws_map = _cursor_workspace_map(home)
     sessions = []
-    for cid, wid, created_raw, updated_raw, archived, raw_val in rows:
-        if not cid:
-            continue
-        info = {}
-        if raw_val:
-            try:
-                parsed = json.loads(raw_val)
-                if isinstance(parsed, dict):
-                    info = parsed
-            except ValueError:
-                pass
-        if info.get("isDraft") and not info.get("name") and not include_archived:
-            continue
-        roots = list(ws_map.get(wid, []))
-        for repo in info.get("trackedGitRepos") or ():
-            if isinstance(repo, str):
-                norm = _safe_root(repo)
-                if norm and norm not in roots:
-                    roots.append(norm)
+    for cid, wid, created_raw, updated_raw, archived, info, workspace_roots, tracked_roots in headers:
+        roots = list(dict.fromkeys([*workspace_roots, *tracked_roots]))
         transcript = _find_cursor_transcript(home, cid, roots)
         title = _first_line(info.get("name") or info.get("subtitle") or "")
         sessions.append(
