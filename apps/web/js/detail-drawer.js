@@ -353,6 +353,7 @@
             <h2 class="drawer-title" title="${ctx.escapeHtml(ctx.name)}">${ctx.escapeHtml(
       ctx.name
     )}</h2>
+            ${ctx.renderProjectPinButton(project, true)}
           </div>
           <button type="button" class="icon-btn" data-drawer-action="close" aria-label="关闭详情">${
             ctx.ICONS.close

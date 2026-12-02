@@ -549,6 +549,7 @@ button {
   position: relative;
   flex: 1 1 260px;
   min-width: 200px;
+  max-width: 480px;
   display: flex;
   align-items: center;
 }
@@ -636,6 +637,8 @@ button {
 .filter-controls {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  margin-inline-start: auto;
   gap: 8px;
   flex-wrap: wrap;
 }
@@ -1419,6 +1422,34 @@ button {
 
 .star-btn.is-starred {
   color: var(--star-active);
+}
+
+.project-pin-btn {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--text-secondary);
+}
+
+.project-pin-btn:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+.project-pin-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.project-pin-btn[aria-pressed="true"] svg path:first-child {
+  fill: currentColor;
+}
+
+.project-pin-btn[aria-disabled="true"] {
+  cursor: wait;
 }
 
 .star-btn.is-pop-on svg {
@@ -3747,9 +3778,12 @@ button {
     padding: 10px 12px 8px;
   }
 
+  .search-field {
+    max-width: none;
+  }
+
   .filter-controls {
     width: 100%;
-    justify-content: space-between;
   }
 
   .pill-group {
@@ -3832,7 +3866,9 @@ button {
    Projects View: Time Grouping, Duplicate Pill & Reclaimable Size Pill
    ========================================================================== */
 
-.time-group-section + .time-group-section {
+.time-group-section + .time-group-section,
+.pinned-projects + .projects-grid,
+.pinned-projects + .list-card {
   margin-top: 20px;
 }
 

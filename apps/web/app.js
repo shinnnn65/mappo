@@ -48,6 +48,7 @@
   const ICONS = {
     starOutline: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="m10 2.7 2.2 4.5 5 .7-3.6 3.5.85 4.9L10 14l-4.45 2.3.85-4.9-3.6-3.5 5-.7L10 2.7Z"/></svg>',
     starFilled: '<svg viewBox="0 0 20 20" width="15" height="15" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="m10 2.7 2.2 4.5 5 .7-3.6 3.5.85 4.9L10 14l-4.45 2.3.85-4.9-3.6-3.5 5-.7L10 2.7Z"/></svg>',
+    pin: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11.3 3 5.7 5.7-2.5.7-2.3 2.3-.5 3.3-6.7-6.7 3.3-.5 2.3-2.3.7-2.5Z"/><path d="m8.4 11.6-4.7 4.7"/></svg>',
     folder: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 6.2A1.7 1.7 0 0 1 4.5 4.5h3.3l1.6 1.8h6.1a1.7 1.7 0 0 1 1.7 1.7v6.3a1.7 1.7 0 0 1-1.7 1.7H4.5a1.7 1.7 0 0 1-1.7-1.7V6.2Z"/></svg>',
     copy: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M4.8 13H4.5a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v.3"/></svg>',
     check: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 10.5 3.6 3.6 7.4-8"/></svg>',
@@ -214,6 +215,8 @@
     linkPickerQuery: "",
     restoredId: null,
     pendingHideTimers: new Map(),
+    pendingProjectPins: new Set(),
+    pinUpdatesDuringScan: null,
     buttonTimers: new WeakMap(),
     lastCounts: {
       local: null,
@@ -858,6 +861,17 @@
 
   function isLocalProject(project) {
     return !project.hidden && assetKind(project) === "project" && project.status === "directory";
+  }
+
+  function renderProjectPinButton(project, inDrawer = false) {
+    if (!isLocalProject(project)) return "";
+    const label = project.pinned ? "取消置顶" : "置顶项目";
+    const id = escapeHtml(project.id);
+    const action = inDrawer ? "data-drawer-action" : "data-action";
+    const busy = state.pendingProjectPins.has(project.id) ? ' aria-disabled="true"' : "";
+    return `<button type="button" class="project-pin-btn" ${action}="pin"
+      data-id="${id}" aria-label="置顶项目" aria-pressed="${Boolean(project.pinned)}"
+      title="${label}"${busy}>${ICONS.pin}</button>`;
   }
 
   function isAttentionProject(project) {
@@ -1738,6 +1752,7 @@
             <div class="project-col-identity">
               <div class="project-line-1">
                 <span class="project-name">${escapeHtml(name)}</span>
+                ${renderProjectPinButton(project)}
                 ${renderRowStatusBadges(project)}
                 ${tagsHtml ? `<span class="row-tags">${tagsHtml}</span>` : ""}
               </div>
@@ -1826,6 +1841,7 @@
             </button>
             <div class="card-title-group">
               <span class="project-name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
+              ${renderProjectPinButton(project)}
               ${renderRowStatusBadges(project)}
             </div>
             <span class="project-time" title="${escapeHtml(
@@ -2180,11 +2196,7 @@
     const hintText = hasFilter
       ? "匹配当前筛选条件的会话沙盒与 Git Worktree"
       : "Agent 自动创建的会话沙盒与 Git Worktree，可展开查看或设为正式项目";
-    const bodyHtml = isExpanded
-      ? isCardMode
-        ? `<div class="projects-grid">${sandboxItems.map(renderProjectCardHtml).join("")}</div>`
-        : `<div class="list-card">${sandboxItems.map(renderProjectRowHtml).join("")}</div>`
-      : "";
+    const bodyHtml = isExpanded ? renderProjectItemsHtml(sandboxItems, isCardMode) : "";
 
     const headerHtml = autoExpanded
       ? `<div class="sandbox-disclosure-trigger is-static">
@@ -2219,6 +2231,12 @@
     `;
   }
 
+  function renderProjectItemsHtml(items, isCardMode) {
+    return isCardMode
+      ? `<div class="projects-grid">${items.map(renderProjectCardHtml).join("")}</div>`
+      : `<div class="list-card">${items.map(renderProjectRowHtml).join("")}</div>`;
+  }
+
   function renderGroupedProjectsHtml(items, isCardMode) {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
@@ -2248,13 +2266,8 @@
     }
 
     const nonEmpty = buckets.filter((b) => b.items.length > 0);
-    const renderItems = (list) =>
-      isCardMode
-        ? `<div class="projects-grid">${list.map(renderProjectCardHtml).join("")}</div>`
-        : `<div class="list-card">${list.map(renderProjectRowHtml).join("")}</div>`;
-
     if (nonEmpty.length <= 1 && !(nonEmpty[0]?.key === "dormant")) {
-      return renderItems(items);
+      return renderProjectItemsHtml(items, isCardMode);
     }
 
     return nonEmpty
@@ -2277,10 +2290,33 @@
             </div>
             ${actionsHtml}
           </div>
-          ${collapsed ? "" : renderItems(bucket.items)}
+          ${collapsed ? "" : renderProjectItemsHtml(bucket.items, isCardMode)}
         </section>`;
       })
       .join("");
+  }
+
+  function renderLocalProjectResultsHtml(items, isCardMode, useTimeGroups) {
+    const pinned = [];
+    const remaining = [];
+    for (const project of items) {
+      (project.pinned && isLocalProject(project) ? pinned : remaining).push(project);
+    }
+    const pinnedHtml = pinned.length
+      ? `<section class="time-group-section pinned-projects" aria-labelledby="pinned-projects-title">
+          <div class="time-group-header">
+            <div class="time-group-left">
+              <h2 class="time-group-title" id="pinned-projects-title">置顶项目</h2>
+              <span class="time-group-count">${pinned.length}</span>
+            </div>
+          </div>
+          ${renderProjectItemsHtml(pinned, isCardMode)}
+        </section>`
+      : "";
+    if (!remaining.length) return pinnedHtml;
+    return pinnedHtml + (useTimeGroups
+      ? renderGroupedProjectsHtml(remaining, isCardMode)
+      : renderProjectItemsHtml(remaining, isCardMode));
   }
 
   function renderProjectsView() {
@@ -2362,7 +2398,7 @@
         !state.selectedTag
       ) {
         title = "还没有收藏的项目";
-        desc = "点击任意项目左侧的星标，将常用项目固定在这里";
+        desc = "点击项目左侧的星标，即可在这里查看收藏";
         actions.push(
           `<button type="button" class="btn btn-secondary" data-action="switch-scope" data-scope="local">浏览本地项目</button>`
         );
@@ -2423,11 +2459,7 @@
       ? isCardMode
         ? `<div class="projects-grid">${remoteGroups.map(renderRemoteGroupCardHtml).join("")}</div>`
         : `<div class="list-card">${remoteGroups.map(renderRemoteGroupRowHtml).join("")}</div>`
-      : useTimeGroups
-      ? renderGroupedProjectsHtml(visible, isCardMode)
-      : isCardMode
-      ? `<div class="projects-grid">${visible.map(renderProjectCardHtml).join("")}</div>`
-      : `<div class="list-card">${visible.map(renderProjectRowHtml).join("")}</div>`;
+      : renderLocalProjectResultsHtml(visible, isCardMode, useTimeGroups);
 
     if (isLocalScope && sandboxVisible.length > 0) {
       html += renderSandboxSectionHtml(
@@ -3249,6 +3281,7 @@
       linkPickerHtml,
       STATUS_META,
       ICONS,
+      renderProjectPinButton,
       escapeHtml,
       formatRelativeTime,
       formatExactTime,
@@ -3609,6 +3642,43 @@
   }
 
   /* Mutations */
+  async function toggleProjectPin(projectId, trigger) {
+    const project = state.projectById.get(projectId);
+    if (!project || !isLocalProject(project) || state.pendingProjectPins.has(projectId)) return;
+    const pinned = !project.pinned;
+    const id = CSS.escape(projectId);
+    const rowSelector = `[data-action="pin"][data-id="${id}"]`;
+    const drawerSelector = `[data-drawer-action="pin"][data-id="${id}"]`;
+    const selector = `${rowSelector}, ${drawerSelector}`;
+    state.pendingProjectPins.add(projectId);
+    document.querySelectorAll(selector).forEach((btn) => btn.setAttribute("aria-disabled", "true"));
+
+    let result;
+    try {
+      result = await api(`/api/projects/${encodeURIComponent(projectId)}/meta`, {
+        method: "PATCH",
+        body: JSON.stringify({ pinned }),
+      });
+    } catch (err) {
+      showToast("更新置顶失败", { sub: err.message });
+      return;
+    } finally {
+      state.pendingProjectPins.delete(projectId);
+      document.querySelectorAll(selector).forEach((btn) => btn.removeAttribute("aria-disabled"));
+    }
+
+    state.pinUpdatesDuringScan?.set(projectId, result.pinned);
+    const updated = state.projectById.get(projectId);
+    if (!updated) return;
+    updated.pinned = result.pinned;
+    const focused = document.activeElement === trigger;
+    const focusSelector = trigger.matches(drawerSelector) ? drawerSelector : rowSelector;
+    renderProjectsView();
+    const drawerButton = el.drawerContent.querySelector(drawerSelector);
+    if (drawerButton) drawerButton.outerHTML = renderProjectPinButton(updated, true);
+    if (focused) document.querySelector(focusSelector)?.focus();
+  }
+
   async function toggleStar(projectId, btnEl = null) {
     const project = state.projectById.get(projectId);
     if (!project) return;
@@ -3945,6 +4015,7 @@
   async function triggerRescan() {
     if (state.scanning) return;
     state.scanning = true;
+    state.pinUpdatesDuringScan = new Map();
     el.btnRefresh.classList.add("is-spinning");
     el.btnRefresh.setAttribute("aria-busy", "true");
     el.syncStatus.classList.remove("is-fresh");
@@ -3959,6 +4030,12 @@
       window.MappoSessionsPanel?.invalidateCache();
       el.topProgress.classList.remove("is-loading");
       el.topProgress.classList.add("is-finishing");
+      // A scan can return an older snapshot than a pin saved while it was running.
+      for (const project of payload.projects || []) {
+        if (state.pinUpdatesDuringScan.has(project.id)) {
+          project.pinned = state.pinUpdatesDuringScan.get(project.id);
+        }
+      }
       applyData(payload);
       window.scrollTo({ top: scrollY, behavior: "instant" });
       if (state.selectedProjectId) {
@@ -3980,6 +4057,7 @@
       });
     } finally {
       state.scanning = false;
+      state.pinUpdatesDuringScan = null;
       el.btnRefresh.classList.remove("is-spinning");
       el.btnRefresh.removeAttribute("aria-busy");
     }
@@ -5000,6 +5078,7 @@
       const action = actionBtn.dataset.action;
       const pid = actionBtn.dataset.id;
       if (action === "star") toggleStar(pid, actionBtn);
+      else if (action === "pin") toggleProjectPin(pid, actionBtn);
       else if (action === "open") openProjectTarget(pid, actionBtn.dataset.target || "finder", actionBtn);
       else if (action === "copy") {
         const p = state.projectById.get(pid);
@@ -5221,6 +5300,7 @@
     const project = state.projectById.get(pid);
     if (!project) return;
     if (action === "star") toggleStar(pid, btn);
+    else if (action === "pin") toggleProjectPin(pid, btn);
     else if (action === "toggle-drawer-apps") {
       state.drawerAppsExpanded = !state.drawerAppsExpanded;
       renderDrawerContent(project, false, { preserveScroll: true });

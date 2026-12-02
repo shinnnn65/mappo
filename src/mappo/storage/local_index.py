@@ -93,6 +93,7 @@ class LocalIndex:
                favorite INTEGER NOT NULL DEFAULT 0,
                hidden INTEGER NOT NULL DEFAULT 0,
                promoted INTEGER NOT NULL DEFAULT 0,
+               pinned INTEGER NOT NULL DEFAULT 0,
                updated_at TEXT NOT NULL)"""
         )
         columns = {
@@ -102,6 +103,10 @@ class LocalIndex:
         if "promoted" not in columns:
             db.execute(
                 "ALTER TABLE project_meta ADD COLUMN promoted INTEGER NOT NULL DEFAULT 0"
+            )
+        if "pinned" not in columns:
+            db.execute(
+                "ALTER TABLE project_meta ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"
             )
         db.execute(
             """CREATE TABLE IF NOT EXISTS project_tags (
@@ -231,6 +236,7 @@ class LocalIndex:
         favorite=None,
         hidden=None,
         promoted=None,
+        pinned=None,
         tags=None,
         add_tags=None,
         remove_tags=None,
@@ -252,12 +258,12 @@ class LocalIndex:
             if project_id not in known:
                 raise ValueError("未找到该项目 ID，请使用相同的扫描范围或先执行 mappo scan")
             current_meta = db.execute(
-                "SELECT favorite, hidden, promoted FROM project_meta WHERE project_id=?",
+                "SELECT favorite, hidden, promoted, pinned FROM project_meta WHERE project_id=?",
                 (project_id,),
             ).fetchone()
-            cur_fav = bool(current_meta[0]) if current_meta else False
-            cur_hidden = bool(current_meta[1]) if current_meta else False
-            cur_promoted = bool(current_meta[2]) if current_meta else False
+            cur_fav, cur_hidden, cur_promoted, cur_pinned = map(
+                bool, current_meta or (0, 0, 0, 0)
+            )
             cur_tags = [
                 r[0]
                 for r in db.execute(
@@ -268,6 +274,7 @@ class LocalIndex:
             new_fav = cur_fav if favorite is None else bool(favorite)
             new_hidden = cur_hidden if hidden is None else bool(hidden)
             new_promoted = cur_promoted if promoted is None else bool(promoted)
+            new_pinned = cur_pinned if pinned is None else bool(pinned)
             if tags is not None:
                 new_tags = normalize_tags(tags)
             else:
@@ -282,16 +289,18 @@ class LocalIndex:
                     drop = {normalize_tag(item).casefold() for item in remove_tags}
                     merged = [item for item in merged if item.casefold() not in drop]
                 new_tags = normalize_tags(merged)
-            if new_fav or new_hidden or new_promoted:
+            if new_fav or new_hidden or new_promoted or new_pinned:
                 db.execute(
-                    """INSERT INTO project_meta (project_id, favorite, hidden, promoted, updated_at)
-                       VALUES (?, ?, ?, ?, ?)
+                    """INSERT INTO project_meta
+                         (project_id, favorite, hidden, promoted, pinned, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?)
                        ON CONFLICT(project_id) DO UPDATE SET
                          favorite=excluded.favorite,
                          hidden=excluded.hidden,
                          promoted=excluded.promoted,
+                         pinned=excluded.pinned,
                          updated_at=excluded.updated_at""",
-                    (project_id, int(new_fav), int(new_hidden), int(new_promoted), now),
+                    (project_id, new_fav, new_hidden, new_promoted, new_pinned, now),
                 )
             else:
                 db.execute(
@@ -311,6 +320,7 @@ class LocalIndex:
                 "favorite": new_fav,
                 "hidden": new_hidden,
                 "promoted": new_promoted,
+                "pinned": new_pinned,
                 "tags": new_tags,
             }
 
@@ -337,6 +347,7 @@ class LocalIndex:
             project.setdefault("favorite", False)
             project.setdefault("hidden", False)
             project.setdefault("promoted", False)
+            project.setdefault("pinned", False)
             project.setdefault("tags", [])
             if "asset_kind" not in project:
                 annotate_project(project, home=home)
@@ -358,23 +369,20 @@ class LocalIndex:
             meta_cols = {
                 row[1] for row in db.execute("PRAGMA table_info(project_meta)")
             }
-            if "promoted" in meta_cols:
-                rows = db.execute(
-                    "SELECT project_id, favorite, hidden, promoted FROM project_meta"
-                )
-                for project_id, favorite, hidden, promoted in rows:
-                    if project_id in by_id:
-                        by_id[project_id]["favorite"] = bool(favorite)
-                        by_id[project_id]["hidden"] = bool(hidden)
-                        by_id[project_id]["promoted"] = bool(promoted)
-            else:
-                for project_id, favorite, hidden in db.execute(
-                    "SELECT project_id, favorite, hidden FROM project_meta"
-                ):
-                    if project_id in by_id:
-                        by_id[project_id]["favorite"] = bool(favorite)
-                        by_id[project_id]["hidden"] = bool(hidden)
-                        by_id[project_id]["promoted"] = False
+            promoted_column = "promoted" if "promoted" in meta_cols else "0"
+            pinned_column = "pinned" if "pinned" in meta_cols else "0"
+            rows = db.execute(
+                f"SELECT project_id, favorite, hidden, {promoted_column}, "
+                f"{pinned_column} FROM project_meta"
+            )
+            for project_id, favorite, hidden, promoted, pinned in rows:
+                if project_id in by_id:
+                    by_id[project_id].update(
+                        favorite=bool(favorite),
+                        hidden=bool(hidden),
+                        promoted=bool(promoted),
+                        pinned=bool(pinned),
+                    )
         if "project_tags" in tables:
             tags_by_id = {}
             for project_id, tag in db.execute(

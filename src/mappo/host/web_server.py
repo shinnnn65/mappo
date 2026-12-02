@@ -227,28 +227,19 @@ class WebApp:
     def update_meta(self, project_id, payload):
         if not isinstance(payload, dict):
             raise ValueError("请求体必须是 JSON 对象")
-        allowed = {"favorite", "hidden", "promoted", "tags", "add_tags", "remove_tags"}
+        flags = ("favorite", "hidden", "promoted", "pinned")
+        allowed = {*flags, "tags", "add_tags", "remove_tags"}
         unknown = set(payload) - allowed
         if unknown:
             raise ValueError(f"包含不支持的字段：{', '.join(sorted(unknown))}")
-        favorite = payload.get("favorite")
-        if favorite is not None and not isinstance(favorite, bool):
-            raise ValueError("favorite 必须是布尔值")
-        hidden = payload.get("hidden")
-        if hidden is not None and not isinstance(hidden, bool):
-            raise ValueError("hidden 必须是布尔值")
-        promoted = payload.get("promoted")
-        if promoted is not None and not isinstance(promoted, bool):
-            raise ValueError("promoted 必须是布尔值")
+        for flag in flags:
+            value = payload.get(flag)
+            if value is not None and not isinstance(value, bool):
+                raise ValueError(f"{flag} 必须是布尔值")
         updated = self.index.update_meta(
             self.scope,
             project_id,
-            favorite=favorite,
-            hidden=hidden,
-            promoted=promoted,
-            tags=payload.get("tags"),
-            add_tags=payload.get("add_tags"),
-            remove_tags=payload.get("remove_tags"),
+            **payload,
         )
         snapshot = self.index.load(self.scope)
         formatted = self.format_state(snapshot)

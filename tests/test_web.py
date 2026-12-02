@@ -114,6 +114,37 @@ class WebAndMetadataTest(unittest.TestCase):
         self.assertTrue(inspected["favorite"])
         self.assertEqual(inspected["tags"], ["核心"])
 
+    def test_pin_with_legacy_project_metadata(self):
+        scope = scope_key("claude", [])
+        snapshot = scan(self.home, "claude")
+        alpha = next(p for p in snapshot["projects"] if p["path"] == str(self.repo_a))
+        project_id = alpha["id"]
+        with self.index.connect(writable=True) as db, db:
+            db.execute("CREATE TABLE snapshots (scope TEXT PRIMARY KEY, result TEXT NOT NULL)")
+            db.execute("INSERT INTO snapshots VALUES (?, ?)", (scope, json.dumps(snapshot)))
+            db.execute(
+                """CREATE TABLE project_meta (
+                   project_id TEXT PRIMARY KEY, favorite INTEGER NOT NULL DEFAULT 0,
+                   hidden INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)"""
+            )
+            db.execute("INSERT INTO project_meta VALUES (?, 1, 0, '')", (project_id,))
+
+        before = next(p for p in self.index.load(scope)["projects"] if p["id"] == project_id)
+        self.assertTrue(before["favorite"])
+        self.assertFalse(before["pinned"])
+
+        pinned = self.index.update_meta(scope, project_id, pinned=True)
+        self.assertTrue(pinned["favorite"])
+        self.assertTrue(pinned["pinned"])
+        hidden = self.index.update_meta(scope, project_id, hidden=True)
+        self.assertTrue(hidden["pinned"])
+        self.assertTrue(hidden["hidden"])
+
+        unpinned = self.index.update_meta(scope, project_id, pinned=False)
+        self.assertFalse(unpinned["pinned"])
+        self.assertTrue(unpinned["favorite"])
+        self.assertTrue(unpinned["hidden"])
+
     def test_web_server_api_security_open_and_singleflight(self):
         opened = []
         scan_calls = []
@@ -155,6 +186,7 @@ class WebAndMetadataTest(unittest.TestCase):
         alpha = next(p for p in state["projects"] if p["path"] == str(self.repo_a))
         beta = next(p for p in state["projects"] if p["path"] == str(self.repo_b))
         missing = next(p for p in state["projects"] if p["path"] == str(self.missing_path))
+        self.assertFalse(beta["pinned"])
 
         # CSRF protection rejects missing/invalid token or foreign Origin
         status, _, _ = self._request(
@@ -188,6 +220,19 @@ class WebAndMetadataTest(unittest.TestCase):
         updated = json.loads(body)
         self.assertTrue(updated["favorite"])
         self.assertEqual(updated["tags"], ["AI", "主力"])
+
+        beta_meta_url = f"{url}/api/projects/{beta['id']}/meta"
+        status, _, _ = self._request(
+            beta_meta_url, method="PATCH", body={"pinned": "true"}, headers=auth,
+        )
+        self.assertEqual(status, 400)
+        status, body, _ = self._request(
+            beta_meta_url, method="PATCH", body={"pinned": True}, headers=auth,
+        )
+        self.assertEqual(status, 200)
+        pinned_beta = json.loads(body)
+        self.assertTrue(pinned_beta["pinned"])
+        self.assertFalse(pinned_beta["favorite"])
 
         # Open directory succeeds for valid directory, rejects missing path
         status, _, _ = self._request(
@@ -244,6 +289,18 @@ class WebAndMetadataTest(unittest.TestCase):
         self.assertTrue(reloaded_alpha["favorite"])
         self.assertEqual(reloaded_alpha["tags"], ["AI", "主力"])
         self.assertEqual(reloaded_alpha["related_projects"], [beta["id"]])
+        status, body, _ = self._request(f"{url}/api/state")
+        self.assertEqual(status, 200)
+        beta_state = next(p for p in json.loads(body)["projects"] if p["id"] == beta["id"])
+        self.assertTrue(beta_state["pinned"])
+        status, body, _ = self._request(
+            beta_meta_url, method="PATCH", body={"pinned": False}, headers=auth,
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(body)["pinned"])
+        reloaded = self.index.load(scope_key("claude", []))
+        reloaded_beta = next(p for p in reloaded["projects"] if p["id"] == beta["id"])
+        self.assertFalse(reloaded_beta["pinned"])
 
         # Non-object JSON body and invalid tag payload types return 400
         for bad_body in (["not", "dict"], "plain"):
