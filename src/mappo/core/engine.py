@@ -6,6 +6,7 @@ from pathlib import Path
 
 from mappo.core.classify import annotate_project
 from mappo.core.models import Inventory, path_state, stable_id, update_activity
+from mappo.core.worktrees import annotate_worktrees
 from mappo.providers import (
     CLI_ALIASES,
     EDITOR_EXTENSION_DIRS,
@@ -246,6 +247,7 @@ def scan(home=None, selected=None, paths=()):
             proj["agents"], project_agent_times.get(root), extensions=extensions
         )
     annotated = [annotate_project(projects[p], home=home) for p in sorted(projects)]
+    annotate_worktrees(annotated)
     return dict(
         agents=agents,
         projects=annotated,

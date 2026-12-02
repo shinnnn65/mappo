@@ -3922,14 +3922,17 @@
     }
   }
 
-  async function openProjectTarget(projectId, target = "finder", btnEl = null) {
+  async function openProjectTarget(projectId, target = "finder", btnEl = null, worktreePath = null) {
     const project = state.projectById.get(projectId);
     if (!project) return;
     const resolvedTarget = target || "finder";
     try {
       const res = await api(`/api/projects/${encodeURIComponent(projectId)}/open`, {
         method: "POST",
-        body: JSON.stringify({ target: resolvedTarget }),
+        body: JSON.stringify({
+          target: resolvedTarget,
+          ...(worktreePath !== null ? { worktree_path: worktreePath } : {}),
+        }),
       });
       flashButtonDone(btnEl);
       if (res && res.opens_path === false) {
@@ -3940,13 +3943,13 @@
       }
     } catch (err) {
       shakeElement(btnEl);
-      if (err.code && STATUS_META[err.code]) {
+      if (worktreePath === null && err.code && STATUS_META[err.code]) {
         project.status = err.code;
         renderAll();
       }
       showToast(err.message || "无法打开该项目", {
         actionLabel: "复制路径",
-        onAction: () => copyPath(project.path),
+        onAction: () => copyPath(worktreePath ?? project.path),
       });
     }
   }
@@ -5306,6 +5309,7 @@
       renderDrawerContent(project, false, { preserveScroll: true });
     }
     else if (action === "open") openProjectTarget(pid, btn.dataset.target || "finder", btn);
+    else if (action === "open-worktree") openProjectTarget(pid, "finder", btn, btn.dataset.text);
     else if (action === "copy") copyPath(project.path, btn);
     else if (action === "hide") setProjectHidden(pid, true);
     else if (action === "unhide") setProjectHidden(pid, false);

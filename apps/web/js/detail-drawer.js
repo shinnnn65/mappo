@@ -1,6 +1,42 @@
 (() => {
   "use strict";
 
+  function renderWorktrees(project, ctx) {
+    const trees = project.git_worktrees || [];
+    if (project.status !== "directory" || trees.length < 2) return "";
+    const available = trees.filter((tree) => tree.status === "directory" && !tree.prunable);
+    const unavailable = trees.length - available.length;
+    const rows = available.map((tree) => {
+      const path = ctx.escapeHtml(tree.path);
+      const ref = tree.detached
+        ? `分离 HEAD${tree.head ? ` · ${tree.head.slice(0, 7)}` : ""}`
+        : tree.branch || "分支未知";
+      return `<li class="worktree-row">
+        <div class="worktree-info">
+          <div class="overview-stat-value">
+            <span class="git-branch-pill" title="${ctx.escapeHtml(ref)}">${ctx.escapeHtml(ref)}</span>
+            ${tree.is_main ? `<span class="overview-stat-label">主工作树</span>` : ""}
+            ${tree.is_current ? `<span class="worktree-current">当前</span>` : ""}
+          </div>
+          <span class="overview-stat-sub worktree-path" title="${path}">${path}</span>
+        </div>
+        <div class="worktree-actions">
+          <button type="button" class="git-inline-copy" data-drawer-action="copy-text" data-text="${path}" aria-label="复制工作树路径" title="复制路径">
+            <span class="icon-swap"><span class="icon-base">${ctx.ICONS.copy}</span><span class="icon-done">${ctx.ICONS.check}</span></span>
+          </button>
+          <button type="button" class="git-inline-copy" data-drawer-action="open-worktree" data-text="${path}" aria-label="在访达打开工作树" title="在访达打开">
+            <span class="icon-swap"><span class="icon-base">${ctx.ICONS.folder}</span><span class="icon-done">${ctx.ICONS.check}</span></span>
+          </button>
+        </div>
+      </li>`;
+    }).join("");
+    return `<section class="overview-stat-card worktree-card" aria-label="工作树">
+      <h3 class="drawer-section-title">工作树 <span class="drawer-tab-badge">${available.length}</span></h3>
+      ${rows ? `<ul class="worktree-list">${rows}</ul>` : ""}
+      ${unavailable ? `<p class="worktree-unavailable">${unavailable} 条 Git 登记的工作树当前不可用</p>` : ""}
+    </section>`;
+  }
+
   function renderCompactOverview(project, ctx) {
     const canOpen = project.status === "directory";
     const statusMeta = ctx.STATUS_META[project.status] || {
@@ -142,6 +178,7 @@
         ${activityCardHtml}
         ${gitCardHtml}
       </div>
+      ${renderWorktrees(project, ctx)}
       ${hygieneCalloutHtml}
       ${dupCalloutHtml}
       ${sessionsPreviewHtml}

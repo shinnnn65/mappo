@@ -36,6 +36,7 @@ Prefer `--indexed --json` for fast queries against the local SQLite snapshot (`~
 | Cross-tool recent activity / weekly review | `mappo projects --indexed --recent --since 7d --json` |
 | Filter by specific Agent / editor | `mappo projects --indexed --agent <codex\|cursor\|claude\|antigravity\|codebuddy\|workbuddy\|dsh\|vscode> --json` |
 | Inspect project evidence, multi-roots, and sources | `mappo inspect <project_id> --indexed` |
+| List a repository's Git worktrees from the latest scan | `mappo inspect <project_id> --indexed --json` (read `git_worktrees` for path, refs, availability, and current worktree) |
 | Audit reclaimable dependencies, duplicate clones & sandboxes | `mappo hygiene --indexed --json` |
 | Check missing sources or macOS permission issues | `mappo doctor --indexed --json` |
 | Preview how `mappo open` will launch a project | `mappo open <name-or-id> --indexed --dry-run --json` |

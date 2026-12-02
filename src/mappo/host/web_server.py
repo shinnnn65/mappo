@@ -17,7 +17,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from mappo import APP_VERSION
-from mappo.core.classify import annotate_project, detect_git_info
+from mappo.core.classify import annotate_project, detect_git_info, git_common_dir
+from mappo.core.worktrees import project_git_root
 from mappo.core.engine import scan, sort_project_agents
 from mappo.core.models import path_state
 from mappo.host.assets import load_asset
@@ -253,7 +254,7 @@ class WebApp:
         updated["all_tags"] = formatted["all_tags"]
         return updated
 
-    def open_project(self, project_id, target="finder"):
+    def open_project(self, project_id, target="finder", *, worktree_path=None):
         if not isinstance(target, str):
             raise ValueError("unsupported_target|打开方式参数无效")
         target = target.strip().lower() or "finder"
@@ -267,6 +268,25 @@ class WebApp:
         if project is None:
             raise LookupError("未找到该项目记录")
         path = project["path"]
+        if worktree_path is not None:
+            if target != "finder" or not isinstance(worktree_path, str):
+                raise ValueError("invalid_worktree|只能在访达中打开工作树")
+            tree = next(
+                (row for row in project.get("git_worktrees", []) if row["path"] == worktree_path),
+                None,
+            )
+            if tree is None:
+                raise LookupError("该工作树不在项目最近一次扫描中")
+            root = project_git_root(project)
+            common_dir = git_common_dir(root) if root else None
+            if (
+                tree["prunable"]
+                or path_state(worktree_path) != "directory"
+                or not common_dir
+                or git_common_dir(worktree_path) != common_dir
+            ):
+                raise ValueError("invalid_worktree|该工作树已不可用，请重新扫描")
+            path = worktree_path
         state = path_state(path)
         remote_url = None
         if target == "remote":
@@ -953,7 +973,10 @@ def _make_handler(app, bound_port, quiet=True):
                         raise ValueError("请求体必须是 JSON 对象")
                     target = body.get("target") or "finder"
                     self._send_json(
-                        HTTPStatus.OK, app.open_project(project_id, target=target)
+                        HTTPStatus.OK,
+                        app.open_project(
+                            project_id, target=target, worktree_path=body.get("worktree_path")
+                        ),
                     )
                 except LookupError as error:
                     self._send_error_json(HTTPStatus.NOT_FOUND, str(error))

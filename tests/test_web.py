@@ -526,6 +526,77 @@ class WebAndMetadataTest(unittest.TestCase):
             by_path[str(wt_dir)]["git"]["parent_repo"], str(main_repo.resolve())
         )
 
+    @unittest.skipUnless(shutil.which("git"), "Git is required to create worktree fixtures")
+    def test_worktrees_are_discovered_and_opened_from_project_overview(self):
+        def git(*args):
+            subprocess.run(
+                ["git", "-C", str(self.repo_a), *args],
+                check=True,
+                capture_output=True,
+            )
+
+        git("init", "--quiet")
+        git("-c", "user.name=Example", "-c", "user.email=example@example.com",
+            "commit", "--quiet", "--allow-empty", "-m", "Initial commit")
+        linked = self.home / "linked checkout"
+        detached = self.home / "detached-checkout"
+        missing = self.home / "missing-checkout"
+        git("worktree", "add", "-b", "feature/linked", str(linked))
+        git("worktree", "add", "--detach", str(detached))
+        git("worktree", "add", "--detach", str(missing))
+        missing.rename(self.home / "moved-checkout")
+
+        opened = []
+        app = WebApp(
+            index=self.index,
+            selected_agent="claude",
+            scan_fn=lambda: scan(self.home, "claude"),
+            opener=lambda path, target: opened.append((path, target)),
+            home_dir=self.home,
+        )
+        server, url = create_server(app, port=0, quiet=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        status, raw, _ = self._request(f"{url}/api/state")
+        self.assertEqual(status, 200)
+        projects = {project["path"]: project for project in json.loads(raw)["projects"]}
+        main = projects[str(self.repo_a)]
+        self.assertNotIn(str(linked), projects)
+        self.assertNotIn("git_worktrees", projects[str(self.repo_b)])
+        trees = {tree["path"]: tree for tree in main["git_worktrees"]}
+        self.assertEqual(set(trees), {str(p) for p in (self.repo_a, linked, detached, missing)})
+        self.assertTrue(trees[str(self.repo_a)]["is_main"])
+        self.assertTrue(trees[str(self.repo_a)]["is_current"])
+        self.assertEqual(trees[str(linked)]["branch"], "feature/linked")
+        self.assertFalse(trees[str(linked)]["is_current"])
+        self.assertTrue(trees[str(detached)]["detached"])
+        self.assertTrue(trees[str(detached)]["head"])
+        self.assertEqual(trees[str(missing)]["status"], "missing")
+        self.assertTrue(trees[str(missing)]["prunable"])
+
+        from_linked = scan(self.home, "claude", paths=[linked])
+        linked_project = next(row for row in from_linked["projects"] if row["path"] == str(linked))
+        self.assertEqual(
+            [tree["path"] for tree in linked_project["git_worktrees"] if tree["is_current"]],
+            [str(linked)],
+        )
+
+        endpoint = f"{url}/api/projects/{main['id']}/open"
+        auth = {"X-Mappo-Token": app.token}
+        for path, headers, expected in (
+            (linked, {}, 403),
+            (linked, auth, 200),
+            (self.repo_b, auth, 404),
+            (missing, auth, 400),
+        ):
+            status, _, _ = self._request(
+                endpoint, method="POST", body={"worktree_path": str(path)}, headers=headers
+            )
+            self.assertEqual(status, expected)
+        self.assertEqual(opened, [(str(linked), "finder")])
+
     def test_release_zipapp_contains_current_assets(self):
         import zipfile
 

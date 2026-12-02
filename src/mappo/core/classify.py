@@ -177,6 +177,12 @@ def _read_git_head(git_dir):
     return None, False
 
 
+def git_common_dir(path):
+    """Return the resolved Git directory shared by a checkout and its worktrees."""
+    entry = _resolve_git_entry(Path(path))
+    return os.path.realpath(entry[2]) if entry is not None else None
+
+
 def _read_git_remote(common_dir):
     """Parse <common_dir>/config for the primary remote (preferring origin)."""
     cfg_file = common_dir / "config"
