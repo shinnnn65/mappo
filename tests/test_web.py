@@ -597,6 +597,56 @@ class WebAndMetadataTest(unittest.TestCase):
             self.assertEqual(status, expected)
         self.assertEqual(opened, [(str(linked), "finder")])
 
+        def linked_git(*args):
+            subprocess.run(["git", "-C", str(linked), *args], check=True, capture_output=True)
+
+        edited = linked / "sample.txt"
+        edited.write_text("staged version\n", encoding="utf-8")
+        linked_git("add", "sample.txt")
+        edited.write_text("working version\n", encoding="utf-8")
+        (linked / "new file.txt").write_text("new content\n", encoding="utf-8")
+        (linked / "binary.dat").write_bytes(b"\x00\xff")
+        git_dir = subprocess.check_output(
+            ["git", "-C", str(linked), "rev-parse", "--absolute-git-dir"], text=True
+        ).strip()
+        index_file = Path(git_dir) / "index"
+        original_index = index_file.read_bytes()
+        changes_url = f"{url}/api/projects/{main['id']}/worktree-changes"
+
+        def changes(path=linked, headers=auth, **fields):
+            status, raw, _ = self._request(
+                changes_url, method="POST", body={"worktree_path": str(path), **fields},
+                headers=headers,
+            )
+            return status, json.loads(raw)
+
+        self.assertEqual(changes(headers={})[0], 403)
+        self.assertEqual(changes(path=self.repo_b)[0], 404)
+        self.assertEqual(changes(path=missing)[0], 400)
+        self.assertEqual(changes(path=self.repo_a), (200, {"files": [], "truncated": False}))
+        status, result = changes()
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            {(row["path"], row["group"], row["status"]) for row in result["files"]},
+            {
+                ("sample.txt", "staged", "A"), ("sample.txt", "unstaged", "M"),
+                ("new file.txt", "untracked", "?"), ("binary.dat", "untracked", "?"),
+            },
+        )
+        staged = changes(file="sample.txt", group="staged")
+        unstaged = changes(file="sample.txt", group="unstaged")
+        added = changes(file="new file.txt", group="untracked")
+        for status, body in (staged, unstaged, added):
+            self.assertEqual(status, 200)
+            self.assertFalse(body["truncated"])
+        self.assertIn("+staged version", staged[1]["patch"])
+        self.assertNotIn("working version", staged[1]["patch"])
+        self.assertIn("-staged version\n+working version", unstaged[1]["patch"])
+        self.assertIn("+new content", added[1]["patch"])
+        self.assertIn("二进制文件", changes(file="binary.dat", group="untracked")[1]["message"])
+        self.assertEqual(changes(file="missing.txt", group="untracked")[0], 404)
+        self.assertEqual(index_file.read_bytes(), original_index)
+
     def test_release_zipapp_contains_current_assets(self):
         import zipfile
 
@@ -614,6 +664,8 @@ class WebAndMetadataTest(unittest.TestCase):
                 "index.html",
                 "app.css",
                 "app.js",
+                "css/drawer.css",
+                "js/detail-drawer.js",
                 "icons/mappo.svg",
                 "icons/cursor.png",
                 "icons/gemini.svg",

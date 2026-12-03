@@ -204,6 +204,7 @@
     selectedProjectId: null,
     selectedRemoteGroupKey: null,
     drawerTab: "overview",
+    worktreeReview: null,
     drawerAppsExpanded: false,
     focusedProjectId: null,
     lastTriggerEl: null,
@@ -2806,6 +2807,7 @@
     if (changed) {
       state.drawerTab = openLinkPicker ? "details" : tab || "overview";
       state.drawerAppsExpanded = false;
+      state.worktreeReview = null;
       window.MappoSessionsPanel?.resetSelectionState();
     } else if (openLinkPicker) {
       state.drawerTab = "details";
@@ -2852,6 +2854,8 @@
     const changed = state.selectedRemoteGroupKey !== groupKey;
     state.selectedProjectId = null;
     state.selectedRemoteGroupKey = groupKey;
+    state.worktreeReview = null;
+    el.drawer.classList.remove("is-worktree-wide");
     state.linkPickerOpen = false;
     if (triggerEl) state.lastTriggerEl = triggerEl;
 
@@ -2879,9 +2883,10 @@
     if (!state.selectedProjectId && !state.selectedRemoteGroupKey) return;
     state.selectedProjectId = null;
     state.selectedRemoteGroupKey = null;
+    state.worktreeReview = null;
     state.linkPickerOpen = false;
     document.body.classList.remove("drawer-open");
-    el.drawer.classList.remove("is-open");
+    el.drawer.classList.remove("is-open", "is-worktree-wide");
     el.drawer.setAttribute("aria-hidden", "true");
     el.drawer.inert = true;
     el.drawerScrim.classList.remove("is-open");
@@ -3030,8 +3035,17 @@
   }
 
   function renderDrawerContent(project, animateSwap = false, { preserveScroll = false } = {}) {
+    if (state.drawerTab === "worktrees" && (project.status !== "directory" || !project.git?.is_git)) {
+      state.drawerTab = "overview";
+    }
+    el.drawer.classList.toggle(
+      "is-worktree-wide", state.drawerTab === "worktrees" && Boolean(state.worktreeReview)
+    );
     const prevBody = preserveScroll ? document.getElementById("drawer-body") : null;
     const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
+    const focused = prevBody?.contains(document.activeElement) ? document.activeElement : null;
+    const focusAction = focused?.dataset.drawerAction;
+    const focusIndex = focused?.dataset.index;
 
     const name = projectName(project);
     const canOpen = project.status === "directory";
@@ -3302,6 +3316,58 @@
     }
     const body = document.getElementById("drawer-body");
     if (body) body.scrollTop = preserveScroll ? prevScrollTop : 0;
+    if (focusIndex && (focusAction === "select-worktree" || focusAction === "select-worktree-file")) {
+      body?.querySelector(`[data-drawer-action="${focusAction}"][data-index="${CSS.escape(focusIndex)}"]`)
+        ?.focus({ preventScroll: true });
+    }
+  }
+
+  function renderCurrentWorktree(projectId, review) {
+    if (
+      state.selectedProjectId !== projectId || state.drawerTab !== "worktrees"
+      || state.worktreeReview !== review
+    ) return;
+    const project = state.projectById.get(projectId);
+    if (project) renderDrawerContent(project, false, { preserveScroll: true });
+  }
+
+  async function loadWorktreeChanges(projectId, worktreePath) {
+    const review = { path: worktreePath, loading: true };
+    state.worktreeReview = review;
+    renderCurrentWorktree(projectId, review);
+    try {
+      const result = await api(`/api/projects/${encodeURIComponent(projectId)}/worktree-changes`, {
+        method: "POST",
+        body: JSON.stringify({ worktree_path: worktreePath }),
+      });
+      review.files = result.files;
+      review.truncated = result.truncated;
+    } catch (err) {
+      review.error = err.message;
+    } finally {
+      review.loading = false;
+      renderCurrentWorktree(projectId, review);
+    }
+  }
+
+  async function loadWorktreePatch(projectId, index) {
+    const review = state.worktreeReview;
+    const file = review?.files?.[index];
+    if (!file) return;
+    const preview = { index, loading: true };
+    review.preview = preview;
+    renderCurrentWorktree(projectId, review);
+    try {
+      Object.assign(preview, await api(`/api/projects/${encodeURIComponent(projectId)}/worktree-changes`, {
+        method: "POST",
+        body: JSON.stringify({ worktree_path: review.path, file: file.path, group: file.group }),
+      }));
+    } catch (err) {
+      preview.error = err.message;
+    } finally {
+      preview.loading = false;
+      if (review.preview === preview) renderCurrentWorktree(projectId, review);
+    }
   }
 
   function getLinkCandidates(project) {
@@ -5332,6 +5398,14 @@
     }
     else if (action === "open") openProjectTarget(pid, btn.dataset.target || "finder", btn);
     else if (action === "open-worktree") openProjectTarget(pid, "finder", btn, btn.dataset.text);
+    else if (action === "select-worktree") {
+      const tree = project.git_worktrees?.[Number(btn.dataset.index)];
+      if (tree && tree.path !== state.worktreeReview?.path) loadWorktreeChanges(pid, tree.path);
+    } else if (action === "select-worktree-file") {
+      loadWorktreePatch(pid, Number(btn.dataset.index));
+    } else if (action === "refresh-worktree" && state.worktreeReview) {
+      loadWorktreeChanges(pid, state.worktreeReview.path);
+    } else if (action === "scan-worktrees") triggerRescan();
     else if (action === "copy") copyPath(project.path, btn);
     else if (action === "hide") setProjectHidden(pid, true);
     else if (action === "unhide") setProjectHidden(pid, false);

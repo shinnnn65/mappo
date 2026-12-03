@@ -39,6 +39,17 @@
   transform: translate3d(0, 0, 0);
 }
 
+@media (min-width: 721px) {
+  .detail-drawer.is-worktree-wide {
+    width: min(1120px, calc(100vw - 28px));
+  }
+}
+
+.detail-drawer {
+  transition: transform var(--dur-state) var(--ease-snappy),
+    width var(--dur-state) var(--ease-snappy), opacity var(--dur-state) var(--ease-smooth);
+}
+
 /* Compact, Scannable Header */
 .detail-drawer .drawer-header {
   padding: 16px 20px 0;
@@ -407,6 +418,28 @@
   min-width: 0;
 }
 
+.worktree-select {
+  flex: 1;
+  text-align: left;
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 7px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.worktree-select:hover,
+.worktree-file:hover {
+  background: var(--bg-control);
+}
+
+.worktree-select[aria-pressed="true"],
+.worktree-file[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .worktree-path {
   font-family: var(--font-mono);
 }
@@ -429,6 +462,131 @@
   margin: 0;
   color: var(--text-secondary);
   font-size: 11.5px;
+}
+
+.worktree-review {
+  border: 1px solid var(--border-subtle);
+  border-radius: 11px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.worktree-review-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.worktree-review-header > div {
+  min-width: 0;
+}
+
+.worktree-review-header code {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.worktree-review-grid {
+  display: grid;
+  grid-template-columns: minmax(170px, 25%) minmax(0, 1fr);
+}
+
+.worktree-files {
+  padding: 8px;
+  border-right: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+}
+
+.worktree-file-group + .worktree-file-group {
+  margin-top: 9px;
+}
+
+.worktree-file-group h4,
+.worktree-patch h4 {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.worktree-file {
+  display: flex;
+  align-items: start;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.worktree-file code,
+.worktree-patch h4 {
+  overflow-wrap: anywhere;
+}
+
+.worktree-file-status {
+  width: 1.1em;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+}
+
+.worktree-patch {
+  min-width: 0;
+}
+
+.worktree-empty {
+  margin: 0;
+  padding: 12px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.worktree-diff {
+  margin: 0;
+  overflow-x: auto;
+  font: 12px/1.55 var(--font-mono);
+}
+
+.worktree-diff > code {
+  display: block;
+  min-width: max-content;
+}
+
+.worktree-diff-line {
+  display: grid;
+  grid-template-columns: 5ch 5ch minmax(0, 1fr);
+  gap: 5px;
+  padding: 1px 8px;
+}
+
+.worktree-diff-line > span:nth-child(-n+2) {
+  color: var(--text-secondary);
+  text-align: right;
+  user-select: none;
+}
+
+.worktree-diff-line.is-hunk { background: var(--accent-soft); }
+.worktree-diff-line.is-added { background: rgba(34, 197, 94, 0.13); }
+.worktree-diff-line.is-deleted { background: rgba(239, 68, 68, 0.12); }
+
+@media (max-width: 720px) {
+  .worktree-review-grid { grid-template-columns: minmax(0, 1fr); }
+  .worktree-files {
+    border-right: 0;
+    border-bottom: 1px solid var(--border-hairline);
+  }
 }
 
 /* Cross-Agent Sessions Section */

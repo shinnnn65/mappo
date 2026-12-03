@@ -18,9 +18,10 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from mappo import APP_VERSION
 from mappo.core.classify import annotate_project, detect_git_info, git_common_dir
-from mappo.core.worktrees import project_git_root
 from mappo.core.engine import scan, sort_project_agents
+from mappo.core.git_changes import worktree_changes
 from mappo.core.models import path_state
+from mappo.core.worktrees import project_git_root
 from mappo.host.assets import load_asset
 from mappo.sessions import (
     build_handoff,
@@ -254,12 +255,7 @@ class WebApp:
         updated["all_tags"] = formatted["all_tags"]
         return updated
 
-    def open_project(self, project_id, target="finder", *, worktree_path=None):
-        if not isinstance(target, str):
-            raise ValueError("unsupported_target|打开方式参数无效")
-        target = target.strip().lower() or "finder"
-        if target not in VALID_TARGETS:
-            raise ValueError(f"unsupported_target|不支持的打开方式：{target}")
+    def _indexed_project(self, project_id):
         snapshot = self.index.load(self.scope)
         project = next(
             (row for row in snapshot.get("projects", []) if row["id"] == project_id),
@@ -267,25 +263,49 @@ class WebApp:
         )
         if project is None:
             raise LookupError("未找到该项目记录")
+        return project
+
+    @staticmethod
+    def _validate_worktree(project, path):
+        if not isinstance(path, str) or not os.path.isabs(path):
+            raise ValueError("invalid_worktree|工作树路径无效")
+        tree = next((row for row in project.get("git_worktrees", []) if row["path"] == path), None)
+        if tree is None:
+            raise LookupError("该工作树不在项目最近一次扫描中")
+        root = project_git_root(project)
+        common_dir = git_common_dir(root) if root else None
+        if (
+            tree["prunable"] or path_state(path) != "directory"
+            or not common_dir or git_common_dir(path) != common_dir
+        ):
+            raise ValueError("invalid_worktree|该工作树已不可用，请重新扫描")
+
+    def get_worktree_changes(self, project_id, payload):
+        if not isinstance(payload, dict):
+            raise ValueError("invalid_body|请求体必须是 JSON 对象")
+        path = payload.get("worktree_path")
+        file = payload.get("file")
+        group = payload.get("group")
+        if file is not None and (
+            not isinstance(file, str) or not file or not isinstance(group, str)
+            or group not in {"staged", "unstaged", "untracked", "conflict"}
+        ):
+            raise ValueError("invalid_file|文件或改动类型无效")
+        self._validate_worktree(self._indexed_project(project_id), path)
+        return worktree_changes(path, file=file, group=group)
+
+    def open_project(self, project_id, target="finder", *, worktree_path=None):
+        if not isinstance(target, str):
+            raise ValueError("unsupported_target|打开方式参数无效")
+        target = target.strip().lower() or "finder"
+        if target not in VALID_TARGETS:
+            raise ValueError(f"unsupported_target|不支持的打开方式：{target}")
+        project = self._indexed_project(project_id)
         path = project["path"]
         if worktree_path is not None:
-            if target != "finder" or not isinstance(worktree_path, str):
+            if target != "finder":
                 raise ValueError("invalid_worktree|只能在访达中打开工作树")
-            tree = next(
-                (row for row in project.get("git_worktrees", []) if row["path"] == worktree_path),
-                None,
-            )
-            if tree is None:
-                raise LookupError("该工作树不在项目最近一次扫描中")
-            root = project_git_root(project)
-            common_dir = git_common_dir(root) if root else None
-            if (
-                tree["prunable"]
-                or path_state(worktree_path) != "directory"
-                or not common_dir
-                or git_common_dir(worktree_path) != common_dir
-            ):
-                raise ValueError("invalid_worktree|该工作树已不可用，请重新扫描")
+            self._validate_worktree(project, worktree_path)
             path = worktree_path
         state = path_state(path)
         remote_url = None
@@ -989,6 +1009,22 @@ def _make_handler(app, bound_port, quiet=True):
                     self._send_error_json(
                         HTTPStatus.INTERNAL_SERVER_ERROR, f"无法打开项目：{error}"
                     )
+                return
+            if route.startswith("/api/projects/") and route.endswith("/worktree-changes"):
+                project_id = unquote(route[len("/api/projects/") : -len("/worktree-changes")])
+                try:
+                    self._send_json(
+                        HTTPStatus.OK, app.get_worktree_changes(project_id, self._read_json_body())
+                    )
+                except LookupError as error:
+                    self._send_error_json(HTTPStatus.NOT_FOUND, str(error))
+                except ValueError as error:
+                    code, _, message = str(error).partition("|")
+                    self._send_error_json(HTTPStatus.BAD_REQUEST, message or code, code=code or None)
+                except subprocess.TimeoutExpired:
+                    self._send_error_json(HTTPStatus.REQUEST_TIMEOUT, "读取 Git 改动超时，请重试")
+                except (OSError, subprocess.SubprocessError, sqlite3.Error):
+                    self._send_error_json(HTTPStatus.INTERNAL_SERVER_ERROR, "无法读取工作树改动")
                 return
             if route == "/api/links":
                 try:

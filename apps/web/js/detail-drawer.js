@@ -1,25 +1,35 @@
 (() => {
   "use strict";
 
-  function renderWorktrees(project, ctx) {
+  function renderWorktreesTab(project, ctx) {
     const trees = project.git_worktrees || [];
-    if (project.status !== "directory" || trees.length < 2) return "";
-    const available = trees.filter((tree) => tree.status === "directory" && !tree.prunable);
-    const unavailable = trees.length - available.length;
-    const rows = available.map((tree) => {
+    const review = ctx.state.worktreeReview;
+    if (!trees.length) {
+      return `<div class="sessions-empty">
+        <span>还没有工作树清单。</span>
+        <button type="button" class="btn btn-secondary" data-drawer-action="scan-worktrees">重新扫描</button>
+      </div>`;
+    }
+    let unavailable = 0;
+    const rows = trees.map((tree, index) => {
+      if (tree.status !== "directory" || tree.prunable) {
+        unavailable++;
+        return "";
+      }
       const path = ctx.escapeHtml(tree.path);
       const ref = tree.detached
         ? `分离 HEAD${tree.head ? ` · ${tree.head.slice(0, 7)}` : ""}`
         : tree.branch || "分支未知";
       return `<li class="worktree-row">
-        <div class="worktree-info">
-          <div class="overview-stat-value">
+        <button type="button" class="worktree-info worktree-select" data-drawer-action="select-worktree"
+          data-index="${index}" aria-pressed="${review?.path === tree.path}" aria-controls="worktree-review">
+          <span class="overview-stat-value">
             <span class="git-branch-pill" title="${ctx.escapeHtml(ref)}">${ctx.escapeHtml(ref)}</span>
             ${tree.is_main ? `<span class="overview-stat-label">主工作树</span>` : ""}
             ${tree.is_current ? `<span class="worktree-current">当前</span>` : ""}
-          </div>
+          </span>
           <span class="overview-stat-sub worktree-path" title="${path}">${path}</span>
-        </div>
+        </button>
         <div class="worktree-actions">
           <button type="button" class="git-inline-copy" data-drawer-action="copy-text" data-text="${path}" aria-label="复制工作树路径" title="复制路径">
             <span class="icon-swap"><span class="icon-base">${ctx.ICONS.copy}</span><span class="icon-done">${ctx.ICONS.check}</span></span>
@@ -30,10 +40,87 @@
         </div>
       </li>`;
     }).join("");
-    return `<section class="overview-stat-card worktree-card" aria-label="工作树">
-      <h3 class="drawer-section-title">工作树 <span class="drawer-tab-badge">${available.length}</span></h3>
-      ${rows ? `<ul class="worktree-list">${rows}</ul>` : ""}
+    return `<section class="overview-stat-card worktree-card" aria-label="工作树清单">
+      <ul class="worktree-list">${rows}</ul>
       ${unavailable ? `<p class="worktree-unavailable">${unavailable} 条 Git 登记的工作树当前不可用</p>` : ""}
+    </section>${renderWorktreeReview(review, ctx)}`;
+  }
+
+  function renderWorktreeReview(review, ctx) {
+    if (!review) {
+      return `<div id="worktree-review" class="worktree-empty">选择工作树查看未提交改动</div>`;
+    }
+    const groups = [
+      ["unstaged", "未暂存"], ["staged", "已暂存"],
+      ["untracked", "未跟踪"], ["conflict", "冲突"],
+    ];
+    const files = review.files || [];
+    const fileGroups = groups.map(([group, label]) => {
+      const rows = files.map((file, index) => {
+        if (file.group !== group) return "";
+        const label = file.old_path ? `${file.old_path} → ${file.path}` : file.path;
+        return `<button type="button" class="worktree-file" data-drawer-action="select-worktree-file"
+          data-index="${index}" aria-pressed="${review.preview?.index === index}" title="${ctx.escapeHtml(label)}">
+          <span class="worktree-file-status">${ctx.escapeHtml(file.status)}</span>
+          <code>${ctx.escapeHtml(label)}</code>
+        </button>`;
+      }).filter(Boolean);
+      if (!rows.length) return "";
+      return `<div class="worktree-file-group">
+        <h4>${label} <span class="drawer-tab-badge">${rows.length}</span></h4>${rows.join("")}
+      </div>`;
+    }).join("");
+    let body;
+    if (review.loading) {
+      body = `<p class="worktree-empty" role="status">正在读取改动…</p>`;
+    } else if (review.error) {
+      body = `<p class="worktree-empty" role="alert">${ctx.escapeHtml(review.error)}</p>`;
+    } else if (!files.length && !review.truncated) {
+      body = `<p class="worktree-empty">这棵工作树没有未提交改动。</p>`;
+    } else {
+      body = `<div class="worktree-review-grid">
+        <nav class="worktree-files" aria-label="变更文件">${fileGroups}</nav>
+        ${renderWorktreePatch(review.preview, files, ctx)}
+      </div>`;
+    }
+    return `<section id="worktree-review" class="worktree-review" aria-label="工作树改动">
+      <header class="worktree-review-header">
+        <div>
+          <h3 class="drawer-section-title">未提交改动</h3>
+          <code title="${ctx.escapeHtml(review.path)}">${ctx.escapeHtml(ctx.shortenPath(review.path))}</code>
+        </div>
+        <button type="button" class="btn btn-secondary" data-drawer-action="refresh-worktree" ${review.loading ? "disabled" : ""}>刷新改动</button>
+      </header>
+      ${review.truncated ? `<p class="worktree-empty">改动较多，文件列表只显示前一部分。</p>` : ""}
+      ${body}
+    </section>`;
+  }
+
+  function renderWorktreePatch(preview, files, ctx) {
+    if (!preview) return `<p class="worktree-empty">选择文件查看 Diff</p>`;
+    const file = files[preview.index];
+    const patch = preview.patch || "";
+    const lines = patch ? patch.replace(/\n$/, "").split("\n") : [];
+    let oldLine = null;
+    let newLine = null;
+    const rows = lines.slice(0, 2000).map((line) => {
+      const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+      if (hunk) {
+        oldLine = Number(hunk[1]);
+        newLine = Number(hunk[2]);
+      }
+      const kind = oldLine === null ? "" : line[0];
+      const before = [" ", "-"].includes(kind) ? oldLine++ : "";
+      const after = [" ", "+"].includes(kind) ? newLine++ : "";
+      const tone = kind === "+" ? "is-added" : kind === "-" ? "is-deleted" : "";
+      return `<span class="worktree-diff-line ${tone}${hunk ? " is-hunk" : ""}"><span aria-hidden="true">${before}</span><span aria-hidden="true">${after}</span><span>${ctx.escapeHtml(line)}</span></span>`;
+    }).join("");
+    const status = preview.loading ? "正在读取 Diff…" : preview.error || preview.message;
+    return `<section class="worktree-patch" aria-label="文件 Diff">
+      <h4><code>${ctx.escapeHtml(file.path)}</code></h4>
+      ${status ? `<p class="worktree-empty" role="${preview.error ? "alert" : "status"}">${ctx.escapeHtml(status)}</p>` : ""}
+      ${rows ? `<pre class="worktree-diff"><code>${rows}</code></pre>` : ""}
+      ${preview.truncated || lines.length > 2000 ? `<p class="worktree-empty">预览达到大小上限，仅显示前一部分。</p>` : ""}
     </section>`;
   }
 
@@ -178,7 +265,6 @@
         ${activityCardHtml}
         ${gitCardHtml}
       </div>
-      ${renderWorktrees(project, ctx)}
       ${hygieneCalloutHtml}
       ${dupCalloutHtml}
       ${sessionsPreviewHtml}
@@ -351,6 +437,7 @@
     const canOpen = project.status === "directory";
     const isPromotedSandbox = project.asset_reason === "promoted_sandbox";
     const activeTab = ctx.state.drawerTab || "overview";
+    const hasWorktrees = canOpen && project.git?.is_git;
     const cachedSessions = window.MappoSessionsPanel
       ? window.MappoSessionsPanel.getCachedSessionCount(project.id)
       : null;
@@ -362,6 +449,8 @@
         : "";
     } else if (activeTab === "details") {
       bodyHtml = renderDetailsTab(project, ctx);
+    } else if (activeTab === "worktrees" && hasWorktrees) {
+      bodyHtml = renderWorktreesTab(project, ctx);
     } else {
       bodyHtml = renderCompactOverview(project, ctx);
     }
@@ -430,6 +519,9 @@
             <span>来源与关联</span>
             ${detailBadge}
           </button>
+          ${hasWorktrees ? `<button type="button" class="drawer-tab-btn${
+            activeTab === "worktrees" ? " is-active" : ""
+          }" role="tab" aria-selected="${activeTab === "worktrees"}" data-drawer-tab="worktrees">工作树</button>` : ""}
         </nav>
       </div>
 
