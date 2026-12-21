@@ -1,5 +1,7 @@
 # 目录架构说明
 
+本页记录已实现的 CLI、Web 与 Python 核心。macOS App 的设计决策见[工作区模型与产品范围](workspace-model.md)和[原生架构与性能验证](macos-architecture.md)。
+
 本项目参考 `deepseek-harness` 的顶层 `apps/` 与核心分层思路，同时适配纯 Python 标准库与单文件 `dist/mappo.pyz` 分发形态。
 
 ## 顶层布局
