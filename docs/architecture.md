@@ -1,6 +1,6 @@
 # 目录架构说明
 
-本页记录已实现的 CLI、Web 与 Python 核心。macOS App 的设计决策见[工作区模型与产品范围](workspace-model.md)和[原生架构与性能验证](macos-architecture.md)。
+本页记录已实现的 macOS 原型、CLI、Web 与 Python 核心。macOS App 详见[工作区模型与产品范围](workspace-model.md)和[原生架构与性能验证](macos-architecture.md)。
 
 本项目参考 `deepseek-harness` 的顶层 `apps/` 与核心分层思路，同时适配纯 Python 标准库与单文件 `dist/mappo.pyz` 分发形态。
 
@@ -11,6 +11,7 @@ mappo/
 ├── mappo                       # 根目录可执行入口（保持 ./mappo 直接运行）
 ├── pyproject.toml              # Python 包配置、命令行入口与 ruff 规则
 ├── apps/
+│   ├── macos/                  # SwiftPM 工程、原生浏览器、发现助手和性能测量入口
 │   ├── cli/
 │   │   └── main.py             # CLI 独立启动入口
 │   └── web/                    # Web 前端应用（mappo web 托管的静态资源）
@@ -32,6 +33,7 @@ mappo/
 │       ├── query/              # 列表检索、时间解析与组合过滤
 │       └── host/               # 本地 HTTP 服务、API 安全校验与前端资源加载
 ├── scripts/
+│   ├── build_macos.py          # 组装本机原型 dist/Mappo.app
 │   └── build_release.py        # 构建单文件发行包 dist/mappo.pyz
 ├── tests/                      # 脱敏样本与 Web/打包单元测试
 ├── docs/                       # 架构与演进文档
@@ -42,6 +44,7 @@ mappo/
 
 | 层级 | 目录 | 职责 |
 | --- | --- | --- |
+| macOS 原型 | `apps/macos/` | 通过独立 Python 助手调用 `core.engine.discover` 读取原生根目录。Swift 在当前工作区内异步列目录、监听变化、调度系统 Git 并预览文件。 |
 | 应用壳 | `apps/cli/`、`apps/web/` | CLI 与浏览器前端入口。`apps/web/` 与 Python 核心解耦，后续可按需拆分前端模块或引入独立构建流程。 |
 | 命令层 | `src/mappo/cli.py` | 解析子命令与过滤参数，调用核心、索引、查询与本地 HTTP 服务。 |
 | 本地托管层 | `src/mappo/host/` | 绑定 `127.0.0.1` 提供只读与变更 API、Host/Origin/Token 校验，以及源码/zipapp 双模式静态资源加载。 |

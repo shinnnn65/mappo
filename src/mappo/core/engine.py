@@ -104,7 +104,8 @@ def sort_project_agents(agents, agent_activity=None, *, extensions=None):
     )
 
 
-def scan(home=None, selected=None, paths=()):
+def discover(home=None, selected=None, paths=()):
+    """Collect provider records without resolving Git state for every local path."""
     home = Path(home or Path.home()).resolve()
     products, extensions, limits = merged_registry(home=home)
     inv = Inventory(home)
@@ -208,6 +209,12 @@ def scan(home=None, selected=None, paths=()):
         agents.append(entry)
     for path in paths:
         filesystem(inv, Path(path).expanduser().absolute())
+    return inv, agents, extensions
+
+
+def scan(home=None, selected=None, paths=()):
+    inv, agents, extensions = discover(home, selected, paths)
+    home = inv.home
     # ChatGPT project mirrors are managed application storage. Keep the native
     # workspace and its IDs, but do not infer a local code asset from the mirror.
     managed = {

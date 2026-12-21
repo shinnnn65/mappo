@@ -46,6 +46,8 @@ Prefer `--indexed --json` for fast queries against the local SQLite snapshot (`~
 
 ## 3. Interpretation & Safety Rules
 
+- **Native macOS prototype**. In a source checkout on macOS 14+ with Xcode and command line tools, build with `python3 -B scripts/build_macos.py`. On request, launch with `open dist/Mappo.app` for a read-only file tree and multi-root Git review. The picker groups native records with identical ordered local roots. Manually selected directories last for the current run.
+
 - **Respect evidence boundaries**: `kind="native"` indicates an explicit workspace registration; `kind="inferred"` comes from session history or cwd logs and may include temporary task directories; `asset_kind="sandbox"` denotes agent-managed sandboxes or Git worktrees. Do not present sandboxes or inferred cache paths as confirmed standalone projects without checking `mappo inspect`.
 - **Respect session coverage**: `mappo sessions` and `mappo handoff` read transcripts strictly on demand without indexing chat bodies into `index.sqlite`. Check `coverage` (`full`, `summary_only`, `meta_and_diffs`, `meta_only`) and surface `limitations` honestly (for example, CodeBuddy CN IDE sessions only expose local metadata and `edit-sessions` file diffs, whereas CodeBuddy CLI, Codex, Antigravity, and Cursor transcripts expose full turns).
 - **Stay strictly read-only by default**: Never run `rm -rf` or delete project directories based on `mappo hygiene` output. Present a concise summary of reclaimable artifact sizes (`node_modules`, `.venv`, `dist`, `target`, etc.) and duplicate clones, and guide the user to run `mappo web` (Organize tab) for interactive preview, on-demand Git safety checks, and reversible macOS Trash cleanup.

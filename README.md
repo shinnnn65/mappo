@@ -249,8 +249,15 @@ mappo web --port 4318 --no-open
 
 ## 开发与测试
 
+### macOS 原生原型
+
+在 macOS 14 及以上安装 Xcode 和命令行开发工具后，运行 `python3 -B scripts/build_macos.py`，再用 `open dist/Mappo.app` 启动。原型可读取本机多目录工作区、浏览文件树及查看各仓库的未提交变更。工作区扫描依赖开发工具提供的 Python。详见[构建与性能复测](docs/macos-architecture.md)。
+
+### 单元测试
+
 ```sh
 python3 -B -m unittest -v
+swift test --package-path apps/macos
 ```
 
 目录分层与新适配器开发方式见 [docs/architecture.md](docs/architecture.md)。

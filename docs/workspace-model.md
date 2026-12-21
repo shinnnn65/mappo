@@ -1,6 +1,6 @@
 # Mappo 工作区模型与产品范围
 
-2026-12-21 · macOS App 产品设计基线 · 待实现
+2026-12-21 · macOS App 产品设计基线 · 当前实现范围见 [M0 原型](macos-architecture.md)
 
 Mappo 的主要入口是 macOS App。用户在一个地方组织多个目录，选择原生 GUI 开始或恢复工作，随时回到 Mappo 检查各仓库的改动。CLI 和 Skill 服务于自动化与 Agent。现有实现见[目录架构](architecture.md)，桌面端技术决策见[原生架构与性能验证](macos-architecture.md)。
 

@@ -1,5 +1,7 @@
 # macOS
 .DS_Store
+.build/
+.swiftpm/
 
 # Python
 __pycache__/

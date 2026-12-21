@@ -249,8 +249,15 @@ To detect private or internal extensions/tools without modifying the codebase, c
 
 ## Development
 
+### Native macOS prototype
+
+On macOS 14 or later with Xcode and its command line tools installed, run `python3 -B scripts/build_macos.py` and then `open dist/Mappo.app`. Browse local multi-root workspaces, expand directories, and review uncommitted changes across repositories. Discovery uses the Python interpreter provided by the developer tools. See [build and performance notes](docs/macos-architecture.md).
+
+### Unit tests
+
 ```sh
 python3 -B -m unittest -v
+swift test --package-path apps/macos
 ```
 
 See [docs/architecture.md](docs/architecture.md) for module layering and how to add new read-only providers.
