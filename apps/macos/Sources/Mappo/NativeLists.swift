@@ -21,6 +21,7 @@ struct FileOutline: NSViewRepresentable {
     let roots: [String]
     let version: Int
     let changedRoots: Set<String>
+    let selectedPath: String?
     let onSelect: (String) -> Void
 
     final class Node: NSObject {
@@ -40,11 +41,17 @@ struct FileOutline: NSViewRepresentable {
         private var expanded = Set<String>()
         private var paths: [String] = []
         private var version = -1
+        private var target: String?
+        private var restoring = false
         let select: (String) -> Void
 
         init(select: @escaping (String) -> Void) { self.select = select }
 
-        func update(_ view: NSOutlineView, roots: [String], version: Int, changed: Set<String>) {
+        func update(_ view: NSOutlineView, roots: [String], version: Int, changed: Set<String>, selected: String?) {
+            if target != selected {
+                target = selected
+                restore(view, nodes)
+            }
             guard self.version != version || roots != paths else { return }
             if roots == paths && version == self.version + 1 {
                 self.version = version
@@ -54,6 +61,7 @@ struct FileOutline: NSViewRepresentable {
                     node.loading = false
                     node.request?.cancel()
                     view.reloadItem(node, reloadChildren: true)
+                    if view.isItemExpanded(node) { _ = outlineView(view, numberOfChildrenOfItem: node) }
                 }
                 return
             }
@@ -67,8 +75,19 @@ struct FileOutline: NSViewRepresentable {
         }
 
         private func restore(_ view: NSOutlineView, _ entries: [Node]) {
-            for node in entries where expanded.contains(node.file.path) {
-                view.expandItem(node)
+            for node in entries {
+                if node.file.path == target {
+                    let index = view.row(forItem: node)
+                    if index >= 0 {
+                        restoring = true
+                        view.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+                        restoring = false
+                        view.scrollRowToVisible(index)
+                    }
+                } else if target?.hasPrefix(node.file.path + "/") == true || expanded.contains(node.file.path) {
+                    view.expandItem(node)
+                    if let children = node.children { restore(view, children) }
+                }
             }
         }
 
@@ -117,9 +136,9 @@ struct FileOutline: NSViewRepresentable {
         }
 
         func outlineViewSelectionDidChange(_ notification: Notification) {
-            guard let view = notification.object as? NSOutlineView,
+            guard !restoring, let view = notification.object as? NSOutlineView, view.selectedRow >= 0,
                   let node = view.item(atRow: view.selectedRow) as? Node, !node.file.directory else { return }
-            select(node.file.path)
+            if target != node.file.path { select(node.file.path) }
         }
 
         func outlineView(_ view: NSOutlineView, viewFor column: NSTableColumn?, item: Any) -> NSView? {
@@ -173,7 +192,7 @@ struct FileOutline: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         if let view = scroll.documentView as? NSOutlineView {
-            context.coordinator.update(view, roots: roots, version: version, changed: changedRoots)
+            context.coordinator.update(view, roots: roots, version: version, changed: changedRoots, selected: selectedPath)
         }
     }
 }
@@ -181,12 +200,47 @@ struct FileOutline: NSViewRepresentable {
 struct CodeTable: NSViewRepresentable {
     let document: Preview
     let version: Int
+    let key: Selection
+    let positions: ScrollPositions
 
     @MainActor
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         var version = -1
         var lines: [String] = []
+        var rows: [PatchRow] = []
         var diff = false
+        var key: Selection?
+        weak var positions: ScrollPositions?
+
+        private static let tokens = try? NSRegularExpression(
+            pattern: #"//.*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\b(?:import|from|return|func|function|export|struct|var|const|let|if|else|class|async|await|def|true|false|nil|null|self|private|public|try|case|switch|guard)\b|\b\d+\b|\b\w+(?=\()"#
+        )
+
+        private func highlight(_ text: String) -> NSAttributedString {
+            let result = NSMutableAttributedString(string: text, attributes: [
+                .foregroundColor: NSColor.labelColor,
+                .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+            ])
+            let source = text as NSString
+            Self.tokens?.enumerateMatches(in: text, range: NSRange(location: 0, length: source.length)) { hit, _, _ in
+                guard let range = hit?.range else { return }
+                let token = source.substring(with: range)
+                let color: NSColor
+                if token.hasPrefix("//") { color = .secondaryLabelColor }
+                else if token.hasPrefix("\"") || token.hasPrefix("'") { color = .systemRed }
+                else if NSMaxRange(range) < source.length && source.character(at: NSMaxRange(range)) == 40 {
+                    color = .systemBlue
+                } else { color = .systemPurple }
+                result.addAttribute(.foregroundColor, value: color, range: range)
+            }
+            return result
+        }
+
+        func remember(_ scroll: NSScrollView) {
+            guard let key, let positions else { return }
+            if positions.offsets.count >= 150 { positions.offsets.removeAll() }
+            positions.offsets[key] = scroll.contentView.bounds.origin
+        }
 
         func numberOfRows(in tableView: NSTableView) -> Int { lines.count }
 
@@ -199,27 +253,33 @@ struct CodeTable: NSViewRepresentable {
             cell.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
             cell.lineBreakMode = .byClipping
             let text = lines[row]
-            if id.rawValue == "number" {
-                cell.stringValue = "\(row + 1)  "
-                cell.alignment = .right
-                cell.textColor = .tertiaryLabelColor
-            } else {
-                cell.stringValue = text
-                cell.textColor = .labelColor
-                cell.drawsBackground = false
-                if diff {
-                    let color: NSColor?
-                    switch text.first {
-                    case "+": color = .systemGreen
-                    case "-": color = .systemRed
-                    case "@": color = .systemBlue
-                    default: color = nil
-                    }
-                    if let color {
-                        cell.drawsBackground = true
-                        cell.backgroundColor = color.withAlphaComponent(0.12)
-                    }
+            let info = rows[row]
+            let background: NSColor?
+            let foreground: NSColor
+            switch info.kind {
+            case .addition: (background, foreground) = (Palette.plus, Palette.green)
+            case .deletion: (background, foreground) = (Palette.minus, Palette.red)
+            case .header: (background, foreground) = (Palette.hunk, .secondaryLabelColor)
+            case .context: (background, foreground) = (nil, .secondaryLabelColor)
+            }
+            cell.drawsBackground = background != nil
+            cell.backgroundColor = background ?? .clear
+            cell.textColor = foreground
+            switch id.rawValue {
+            case "text":
+                let hasPrefix = info.kind == .addition || info.kind == .deletion || (diff && info.kind == .context)
+                if info.kind == .header {
+                    cell.stringValue = "  " + text
+                } else {
+                    cell.attributedStringValue = highlight("  " + (hasPrefix ? String(text.dropFirst()) : text))
                 }
+            case "sign":
+                cell.stringValue = info.kind == .addition ? "+" : info.kind == .deletion ? "−" : ""
+                cell.alignment = .center
+            default:
+                let number = id.rawValue == "old" ? info.before : info.after
+                cell.stringValue = number.map { "\($0)  " } ?? ""
+                cell.alignment = .right
             }
             return cell
         }
@@ -233,25 +293,35 @@ struct CodeTable: NSViewRepresentable {
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.allowsColumnReordering = false
         table.allowsMultipleSelection = true
-        for key in ["number", "text"] {
+        for key in ["old", "new", "sign", "text"] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(key))
-            column.width = key == "number" ? 58 : 900
+            column.width = key == "text" ? 900 : key == "sign" ? 26 : 52
             table.addTableColumn(column)
         }
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
-        return scrollView(table, rowHeight: 20)
+        return scrollView(table, rowHeight: 25)
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         let owner = context.coordinator
         guard let table = scroll.documentView as? NSTableView, owner.version != version else { return }
+        owner.remember(scroll)
+        owner.positions = positions
+        owner.key = key
         owner.version = version
         owner.lines = document.lines
+        owner.rows = document.rows
         owner.diff = document.diff
+        table.tableColumns[2].isHidden = !document.diff
+        table.tableColumns[0].isHidden = !document.diff
         let maxBytes = document.lines.map { $0.utf8.count }.max() ?? 0
-        table.tableColumns[1].width = max(840, CGFloat(maxBytes) * 8)
+        table.tableColumns[3].width = max(900, CGFloat(maxBytes + 6) * 8)
         table.reloadData()
-        table.scroll(.zero)
+        table.scroll(positions.offsets[key] ?? .zero)
+    }
+
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+        coordinator.remember(scroll)
     }
 }

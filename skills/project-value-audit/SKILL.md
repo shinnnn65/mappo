@@ -29,7 +29,7 @@ Before judging, inspect the target repository (and sibling repos if auditing a p
 - **Maintenance liability**:
   - Fragile dependencies: private schemas, scrapers, unstable external APIs, auth/billing/hosting ops, multi-platform burden.
 
-*(If auditing multiple projects via `mappo`, run `mappo projects --indexed --json` and `mappo hygiene --indexed --json` to gather cross-agent activity, duplicate clones, and reclaimable disk space.)*
+*(If auditing multiple projects via `mappo`, run `mappo projects --json` and `mappo hygiene --json` to gather current cross-agent activity, duplicate clones, and reclaimable disk space.)*
 
 ## Step 2: Collect External Market Evidence (If Search Is Available)
 

@@ -2,8 +2,8 @@ import Foundation
 
 enum ChangeGroup: String, CaseIterable {
     case conflict = "冲突"
-    case staged = "已暂存"
     case unstaged = "未暂存"
+    case staged = "已暂存"
     case untracked = "未跟踪"
 }
 
@@ -37,9 +37,16 @@ struct GitState {
     var branch: String
     var changes: [Change] = []
     var partial = false
+    var missingWorktree = false
     var error: String?
     var elapsed: Double = 0
     var watchPaths: [String] = []
+    var commonDir: String = ""
+    var linkedRoots: [String] = []
+
+    var orderedChanges: [Change] {
+        ChangeGroup.allCases.flatMap { group in changes.filter { $0.group == group } }
+    }
 
     var label: String {
         if let error { return error }
@@ -115,26 +122,76 @@ enum Git {
         return nil
     }
 
-    static func status(_ operation: Operation, path: String) -> GitState {
+    static func registeredRoots(_ data: Data) -> [String] {
+        let prefix = "worktree ".utf8
+        return data.split(separator: 0).compactMap { field in
+            guard field.starts(with: prefix),
+                  let path = String(data: field.dropFirst(prefix.count), encoding: .utf8),
+                  path.hasPrefix("/") else { return nil }
+            return localPath(URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().path)
+        }
+    }
+
+    static func status(_ operation: Operation, path: String, discoverTrees: Bool = false,
+                       expectedCommonDir: String? = nil) -> GitState {
         let start = uptime()
         var state: GitState
         do {
-            guard let root = try root(for: path) else { return GitState(root: path, branch: "") }
+            guard let root = try root(for: path) else {
+                if expectedCommonDir != nil { throw ReadError("工作树已失联") }
+                return GitState(root: path, branch: "")
+            }
+            let gitDir = root + "/.git"
+            var isDirectory: ObjCBool = false
+            var common = gitDir
+            var watches = [root]
+            if FileManager.default.fileExists(atPath: gitDir, isDirectory: &isDirectory), !isDirectory.boolValue {
+                let dirs = try operation.runTool("/usr/bin/git", ["-C", root, "rev-parse",
+                    "--path-format=absolute", "--git-dir", "--git-common-dir"], limit: 16384)
+                let paths = String(decoding: dirs.data, as: UTF8.self).split(separator: "\n")
+                guard paths.count == 2, paths.allSatisfy({ $0.hasPrefix("/") }) else {
+                    throw ReadError("无法确认工作树路径")
+                }
+                common = String(paths[1])
+                watches += paths.map(String.init)
+            }
+            common = localPath(URL(fileURLWithPath: common, isDirectory: true).resolvingSymlinksInPath().path)
+            if let expectedCommonDir, common != expectedCommonDir || root != path {
+                throw ReadError("工作树已失联")
+            }
             let output = try read(operation, root: root, args: [
                 "status", "--porcelain=v1", "-z", "--branch", "--untracked-files=all",
                 "--ignore-submodules=all", "--find-renames"
             ], limit: 512 * 1024)
             state = parse(output, root: root)
-            state.watchPaths = [root]
-            var isDir: ObjCBool = false
-            if FileManager.default.fileExists(atPath: root + "/.git", isDirectory: &isDir), !isDir.boolValue {
-                let dirs = try operation.runTool("/usr/bin/git", ["-C", root, "rev-parse",
-                    "--path-format=absolute", "--git-dir", "--git-common-dir"], limit: 16384)
-                let paths = String(decoding: dirs.data, as: UTF8.self).split(separator: "\n")
-                state.watchPaths += paths.filter { $0.hasPrefix("/") }.map(String.init)
+            state.commonDir = common
+            state.watchPaths = watches
+            if state.branch.hasPrefix("HEAD (") {
+                let sha = try operation.runTool("/usr/bin/git", ["-C", root, "rev-parse", "--short", "HEAD"], limit: 128)
+                state.branch = "分离 HEAD · " + String(decoding: sha.data, as: UTF8.self)
+                    .trimmingCharacters(in: .newlines)
+            } else if state.branch.hasPrefix("No commits yet on ") {
+                state.branch = String(state.branch.dropFirst("No commits yet on ".count)) + " · 尚无提交"
+            }
+            if discoverTrees {
+                do {
+                    let list = try operation.runTool("/usr/bin/git",
+                        ["--no-optional-locks", "-C", root, "worktree", "list", "--porcelain", "-z"],
+                        limit: 512 * 1024)
+                    state.linkedRoots = registeredRoots(list.data).filter { $0 != root }
+                    state.partial = state.partial || list.truncated
+                } catch {
+                    state.partial = true
+                }
             }
         } catch {
-            state = GitState(root: path, branch: "", error: error.localizedDescription)
+            var info = stat()
+            if let expectedCommonDir, lstat(path, &info) != 0, errno == ENOENT {
+                state = GitState(root: path, branch: "", missingWorktree: true,
+                                 error: "工作树已失联", commonDir: expectedCommonDir)
+            } else {
+                state = GitState(root: path, branch: "", error: error.localizedDescription)
+            }
         }
         state.elapsed = uptime() - start
         return state

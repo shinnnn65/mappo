@@ -137,10 +137,10 @@ python3 -B scripts/build_release.py dist/mappo.pyz
 Mappo ships with a standard Agent Skill at [`skills/mappo/SKILL.md`](skills/mappo/SKILL.md) compatible with **Claude Code**, **Codex**, **Cursor**, **Antigravity**, and personal agent harnesses.
 
 Once `mappo` is installed and the skill is added to your agent's skills directory, your agent can safely answer questions like:
-- *"What projects did I touch in the last 7 days across Codex, Cursor, and Claude?"* → `mappo projects --indexed --recent --since 7d --json`
-- *"Where is `edge-gateway` cloned on this Mac and which branch is each copy on?"* → `mappo projects --indexed --name edge-gateway --json`
-- *"How much disk space can I safely reclaim from dormant `node_modules` or agent sandboxes?"* → `mappo hygiene --indexed --json`
-- *"Open `mappo` in the tool I used most recently."* → `mappo open mappo --indexed`
+- *"What projects did I touch in the last 7 days across Codex, Cursor, and Claude?"* → `mappo projects --recent --since 7d --json`
+- *"Where is `edge-gateway` cloned on this Mac and which branch is each copy on?"* → `mappo projects --name edge-gateway --json`
+- *"How much disk space can I safely reclaim from dormant `node_modules` or agent sandboxes?"* → `mappo hygiene --json`
+- *"Open `mappo` in the tool I used most recently."* → `mappo open mappo`
 - *"Continue from `codex://threads/01a2170d-...` or `cd '...' && codex resume ...`"* → `mappo handoff "<ref>" --turns 6`
 
 The repository also includes an optional companion skill [`skills/project-value-audit/SKILL.md`](skills/project-value-audit/SKILL.md) for evidence-based portfolio audits on top of `mappo projects` and `mappo hygiene`.
@@ -151,6 +151,8 @@ The skill is strictly **read-only by default** — it never downloads binaries s
 
 ## CLI Reference
 
+CLI queries scan local sources on demand, even when the Web UI is closed. Add `--indexed` to read the last saved snapshot. To reuse one fresh snapshot for multiple queries, run `mappo scan` first and use the same `--agent` and `--path` scope.
+
 ```sh
 # Scan and refresh local SQLite index (~/.local/state/mappo/index.sqlite)
 mappo scan
@@ -158,18 +160,18 @@ mappo scan --json
 
 # Query agents, projects, and workspaces
 mappo agents
-mappo projects --indexed --recent --since 7d
+mappo projects --recent --since 7d
 mappo projects --agent cursor --name gateway --json
 mappo workspaces --agent codex --recent
-mappo inspect <id> --indexed
+mappo inspect <id>
 
 # Launch a project (auto picks the most recently active editor or desktop agent)
-mappo open <name-or-id> --indexed
-mappo open <name-or-id> --indexed --with cursor
-mappo open <name-or-id> --indexed --with codex
-mappo open <name-or-id> --indexed --with terminal
-mappo open <name-or-id> --indexed --with remote
-mappo open <name-or-id> --indexed --dry-run --json
+mappo open <name-or-id>
+mappo open <name-or-id> --with cursor
+mappo open <name-or-id> --with codex
+mappo open <name-or-id> --with terminal
+mappo open <name-or-id> --with remote
+mappo open <name-or-id> --dry-run --json
 
 # Cross-agent sessions & read-only context handoff (Codex, Antigravity, Cursor, CodeBuddy)
 mappo sessions --limit 15
@@ -179,8 +181,8 @@ mappo handoff "cd '/path/to/repo' && codex resume 01a2170d-..." --json
 mappo handoff cursor:a67d881f | pbcopy
 
 # Read-only disk hygiene & duplicate clone audit
-mappo hygiene --indexed
-mappo hygiene --indexed --json
+mappo hygiene
+mappo hygiene --json
 
 # Organize local metadata (synced with Web UI)
 mappo star <project-id>
@@ -189,7 +191,7 @@ mappo hide <project-id>
 mappo link <old-project-id> <new-project-id>
 
 # Diagnose permission or missing-source issues
-mappo doctor --indexed
+mappo doctor
 
 # Start local-only Web UI (http://127.0.0.1:4318)
 mappo web
@@ -251,7 +253,9 @@ To detect private or internal extensions/tools without modifying the codebase, c
 
 ### Native macOS prototype
 
-On macOS 14 or later with Xcode and its command line tools installed, run `python3 -B scripts/build_macos.py` and then `open dist/Mappo.app`. Browse local multi-root workspaces, expand directories, and review uncommitted changes across repositories. Discovery uses the Python interpreter provided by the developer tools. See [build and performance notes](docs/macos-architecture.md).
+On macOS 14 or later with Xcode and its command line tools installed, run `python3 -B scripts/build_macos.py` and then `open dist/Mappo.app`. Discovery and session reading use the Python interpreter provided by the developer tools. See [build and performance notes](docs/macos-architecture.md).
+
+Import, merge and save multi-root workspaces in the sidebar. Changes groups uncommitted diffs by repository and worktree. Use J / K to navigate. Sessions reads local Cursor, Codex and Antigravity history by directory. Copy context or a draft and send it in the original app. Overview shows current branches and Files browses one folder at a time. Mappo generates multi-root workspace files for Cursor and Antigravity IDE and offers a folder picker for Codex.
 
 ### Unit tests
 

@@ -26,6 +26,7 @@ struct WorkspaceBench {
         var statuses: [Double] = []
         var previews: [Double] = []
         var errors = 0
+        var missing = Set<String>()
         for turn in 0..<32 {
             let start = uptime()
             model.open(workspace)
@@ -42,7 +43,8 @@ struct WorkspaceBench {
                 try await Task.sleep(for: .milliseconds(1))
             }
             let repositories = model.repositories
-            errors += repositories.filter { $0.error != nil || $0.partial }.count
+            missing.formUnion(repositories.filter(\.missingWorktree).map(\.root))
+            errors += model.states.values.filter { !$0.missingWorktree && ($0.error != nil || $0.partial) }.count
             let changes = repositories.flatMap(\.changes).filter { $0.group != .untracked }
             if turn == 0 {
                 print("git roots", repositories.filter { !$0.branch.isEmpty }.count,
@@ -63,7 +65,8 @@ struct WorkspaceBench {
         report("list roots", listings)
         report("git status", statuses)
         report("tracked diff", previews)
-        print("errors or partial results", errors)
+        print("missing registered worktrees", missing.count)
+        print("other errors or partial results", errors)
         if errors > 0 { throw ReadError("存在未完成的读取") }
     }
 }

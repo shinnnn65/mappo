@@ -137,10 +137,10 @@ python3 -B scripts/build_release.py dist/mappo.pyz
 仓库内置标准 Agent Skill 文件 [`skills/mappo/SKILL.md`](skills/mappo/SKILL.md)，可直接接入 **Claude Code**、**Codex**、**Cursor**、**Antigravity** 或个人 Agent Harness。
 
 安装 `mappo` 并加载 Skill 后，Agent 即可安全响应这类请求：
-- “总结我这周在 Codex、Cursor、Claude 里动过哪些项目” → `mappo projects --indexed --recent --since 7d --json`
-- “本机 `edge-gateway` 放在哪几个目录，各自在什么分支？” → `mappo projects --indexed --name edge-gateway --json`
-- “体检一下哪些沉睡项目的 `node_modules` 或沙箱最占硬盘” → `mappo hygiene --indexed --json`
-- “用最近用过的工具打开 `mappo`” → `mappo open mappo --indexed`
+- “总结我这周在 Codex、Cursor、Claude 里动过哪些项目” → `mappo projects --recent --since 7d --json`
+- “本机 `edge-gateway` 放在哪几个目录，各自在什么分支？” → `mappo projects --name edge-gateway --json`
+- “体检一下哪些沉睡项目的 `node_modules` 或沙箱最占硬盘” → `mappo hygiene --json`
+- “用最近用过的工具打开 `mappo`” → `mappo open mappo`
 - “接着 `codex://threads/01a2170d-...` 或 `cd '...' && codex resume ...` 往下做” → `mappo handoff "<ref>" --turns 6`
 
 仓库另附可选配套 Skill [`skills/project-value-audit/SKILL.md`](skills/project-value-audit/SKILL.md)，可结合 `mappo projects` 与 `mappo hygiene` 对本地个人项目做去情绪化的多维价值审计。
@@ -151,6 +151,8 @@ python3 -B scripts/build_release.py dist/mappo.pyz
 
 ## CLI 常用命令
 
+CLI 查询默认按需扫描本机来源，无需打开 Web 页面。加 `--indexed` 会读取上次保存的快照。需要连续查询同一份新快照时，先运行 `mappo scan`，再用相同的 `--agent` 和 `--path` 范围查询。
+
 ```sh
 # 扫描并刷新本地索引（~/.local/state/mappo/index.sqlite）
 mappo scan
@@ -158,18 +160,18 @@ mappo scan --json
 
 # 检索工具、项目与工作区
 mappo agents
-mappo projects --indexed --recent --since 7d
+mappo projects --recent --since 7d
 mappo projects --agent cursor --name gateway --json
 mappo workspaces --agent codex --recent
-mappo inspect <列表中的ID> --indexed
+mappo inspect <列表中的ID>
 
 # 一键打开（默认 auto 优先选用该项目最近活跃的编辑器或桌面 Agent）
-mappo open <项目ID或名称> --indexed
-mappo open <项目ID或名称> --indexed --with cursor
-mappo open <项目ID或名称> --indexed --with codex
-mappo open <项目ID或名称> --indexed --with terminal
-mappo open <项目ID或名称> --indexed --with remote
-mappo open <项目ID或名称> --indexed --dry-run --json
+mappo open <项目ID或名称>
+mappo open <项目ID或名称> --with cursor
+mappo open <项目ID或名称> --with codex
+mappo open <项目ID或名称> --with terminal
+mappo open <项目ID或名称> --with remote
+mappo open <项目ID或名称> --dry-run --json
 
 # 跨 Agent 会话查询与只读交接（Codex / Antigravity / Cursor / CodeBuddy）
 mappo sessions --limit 15
@@ -179,8 +181,8 @@ mappo handoff "cd '/path/to/repo' && codex resume 01a2170d-..." --json
 mappo handoff cursor:a67d881f | pbcopy
 
 # 只读空间体检与多副本报告
-mappo hygiene --indexed
-mappo hygiene --indexed --json
+mappo hygiene
+mappo hygiene --json
 
 # 本地元数据管理（与 Web UI 共用索引）
 mappo star <项目ID>
@@ -189,7 +191,7 @@ mappo hide <项目ID>
 mappo link <旧项目ID> <新项目ID>
 
 # 查看权限受限或缺失来源诊断
-mappo doctor --indexed
+mappo doctor
 
 # 启动本地 Web UI（http://127.0.0.1:4318）
 mappo web
@@ -251,7 +253,9 @@ mappo web --port 4318 --no-open
 
 ### macOS 原生原型
 
-在 macOS 14 及以上安装 Xcode 和命令行开发工具后，运行 `python3 -B scripts/build_macos.py`，再用 `open dist/Mappo.app` 启动。原型可读取本机多目录工作区、浏览文件树及查看各仓库的未提交变更。工作区扫描依赖开发工具提供的 Python。详见[构建与性能复测](docs/macos-architecture.md)。
+在 macOS 14 及以上安装 Xcode 和命令行开发工具后，运行 `python3 -B scripts/build_macos.py`，再用 `open dist/Mappo.app` 启动。扫描和会话读取使用开发工具提供的 Python。详见[构建与性能复测](docs/macos-architecture.md)。
+
+从侧栏导入、合并和保存多目录工作区。默认「变更」按仓库和工作树展示未提交的 Diff，用 J / K 切换。「会话」可按目录查看 Cursor、Codex 和 Antigravity 的本机历史，复制上下文或草稿后到原应用发送。「概览」列出当前分支，「文件」每次浏览一个目录。Cursor 和 Antigravity IDE 可通过生成的工作区文件打开多个目录，Codex 从中选择一个目录。
 
 ### 单元测试
 

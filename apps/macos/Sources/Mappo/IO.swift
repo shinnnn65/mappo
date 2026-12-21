@@ -101,21 +101,39 @@ extension Operation {
     }
 }
 
-struct Workspace: Identifiable, Decodable {
+// Foundation may shorten /private/var when resolving a URL, then expand it
+// again when enumerating children. Keep one spelling for Git and O_NOFOLLOW_ANY.
+func localPath(_ path: String) -> String {
+    for alias in ["/var", "/tmp", "/etc"] where path == alias || path.hasPrefix(alias + "/") {
+        return "/private" + path
+    }
+    return path
+}
+
+struct Workspace: Identifiable, Codable, Equatable {
     let id: String
-    let name: String
-    let roots: [String]
+    var name: String
+    var roots: [String]
     let sources: [String]
 
-    static func discover(_ operation: Operation) throws -> [Workspace] {
+    static func helper<T: Decodable>(_ operation: Operation, _ args: [String]) throws -> T {
         let script = Bundle.main.url(forResource: "discover", withExtension: "py")
             ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent()
                 .deletingLastPathComponent().deletingLastPathComponent()
                 .appendingPathComponent("discover.py")
-        let output = try operation.runTool("/usr/bin/python3", ["-IB", script.path],
+        let output = try operation.runTool("/usr/bin/python3", ["-IB", script.path] + args,
                                            limit: 8 * 1024 * 1024, timeout: 45)
-        guard !output.truncated else { throw ReadError("工作区列表超过读取上限") }
-        return try JSONDecoder().decode([Workspace].self, from: output.data)
+        guard !output.truncated else { throw ReadError("数据超过读取上限") }
+        return try JSONDecoder().decode(T.self, from: output.data)
+    }
+
+    static func discover(_ operation: Operation) throws -> [Workspace] {
+        let items: [Workspace] = try helper(operation, [])
+        return items.map { item in
+            var workspace = item
+            workspace.roots = item.roots.map(localPath)
+            return workspace
+        }
     }
 }
 
@@ -162,6 +180,10 @@ struct Preview {
     let lines: [String]
     let truncated: Bool
     let diff: Bool
+    let rows: [PatchRow]
+    var markdown: MarkdownDocument?
+    let inserted: Int
+    let removed: Int
 
     init(_ output: Output, diff: Bool, added: Bool = false) throws {
         guard !output.data.contains(0) else { throw ReadError("二进制文件无法预览") }
@@ -175,9 +197,19 @@ struct Preview {
         }
         self.diff = diff
         var clipped = output.truncated
-        let rows = text.split(maxSplits: 4000, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-        if rows.count > 4000 { clipped = true }
-        lines = rows.prefix(4000).map { row in
+        let rows = text.split(maxSplits: 4001, omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        let visible = text.isEmpty || (rows.last?.isEmpty == true && text.last?.isNewline == true) ? rows.dropLast() : rows[...]
+        if visible.count > 4000 { clipped = true }
+        // Use the visible hunk header for ordinary single-file patches.
+        // Preserve mode changes, renames and binary or combined patches.
+        var content = visible.prefix(4000)
+        if diff && !added, let hunk = content.firstIndex(where: { $0.hasPrefix("@@ ") }),
+           content[..<hunk].allSatisfy({ line in
+               ["diff --git ", "index ", "--- ", "+++ "].contains { line.hasPrefix($0) }
+           }) {
+            content = content[hunk...]
+        }
+        lines = content.map { row in
             let prefix = added ? "+" : ""
             if row.utf8.count > 4096 {
                 clipped = true
@@ -185,6 +217,49 @@ struct Preview {
             }
             return prefix + row
         }
+        self.rows = PatchRow.map(lines, diff: diff, added: added)
+        inserted = self.rows.filter { $0.kind == .addition }.count
+        removed = self.rows.filter { $0.kind == .deletion }.count
         truncated = clipped
+    }
+}
+
+struct PatchRow {
+    enum Kind { case context, addition, deletion, header }
+    var before: Int?
+    var after: Int?
+    var kind: Kind = .context
+
+    static func map(_ lines: [String], diff: Bool, added: Bool) -> [PatchRow] {
+        var old = 0, new = 1
+        var inHunk = added
+        return lines.enumerated().map { index, line in
+            guard diff else { return PatchRow(after: index + 1) }
+            if line.hasPrefix("@@ ") {
+                let parts = line.split(separator: " ")
+                func number(_ part: Substring) -> Int? {
+                    Int(part.dropFirst().prefix(while: \.isNumber))
+                }
+                if parts.count > 2, let left = number(parts[1]), let right = number(parts[2]) {
+                    old = left
+                    new = right
+                    inHunk = true
+                }
+                return PatchRow(kind: .header)
+            }
+            guard inHunk else { return PatchRow(kind: .header) }
+            switch line.first {
+            case "+":
+                defer { new += 1 }
+                return PatchRow(after: new, kind: .addition)
+            case "-":
+                defer { old += 1 }
+                return PatchRow(before: old, kind: .deletion)
+            case " ":
+                defer { old += 1; new += 1 }
+                return PatchRow(before: old, after: new)
+            default: return PatchRow(kind: .header)
+            }
+        }
     }
 }

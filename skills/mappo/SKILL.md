@@ -27,26 +27,26 @@ chmod 755 ~/.local/bin/mappo
 
 ## 2. Read-Only Command Playbook
 
-Prefer `--indexed --json` for fast queries against the local SQLite snapshot (`~/.local/state/mappo/index.sqlite`). If the index does not exist yet or the user explicitly asks for fresh results, run `mappo scan` first or omit `--indexed`.
+For current project activity, paths, worktrees, or launcher selection, query without `--indexed` to scan the local sources on demand. This works with the Web UI closed and does not write a new snapshot. Use `--indexed` for an intentional lookup of the last saved snapshot or for historical entries. To reuse one fresh snapshot for several queries, run `mappo scan` once, then query with `--indexed` using the same `--agent` and `--path` scope.
 
 | User intent | Command |
 | --- | --- |
 | Refresh local index across all tools | `mappo scan --json` |
-| Find a repo by name or path fragment | `mappo projects --indexed --name <query> --json` |
-| Cross-tool recent activity / weekly review | `mappo projects --indexed --recent --since 7d --json` |
-| Filter by specific Agent / editor | `mappo projects --indexed --agent <codex\|cursor\|claude\|antigravity\|codebuddy\|workbuddy\|dsh\|vscode> --json` |
-| Inspect project evidence, multi-roots, and sources | `mappo inspect <project_id> --indexed` |
-| List a repository's Git worktrees from the latest scan | `mappo inspect <project_id> --indexed --json` (read `git_worktrees` for path, refs, availability, and current worktree) |
-| Audit reclaimable dependencies, duplicate clones & sandboxes | `mappo hygiene --indexed --json` |
-| Check missing sources or macOS permission issues | `mappo doctor --indexed --json` |
-| Preview how `mappo open` will launch a project | `mappo open <name-or-id> --indexed --dry-run --json` |
-| Open a project in its most recent IDE / Agent (on explicit request) | `mappo open <name-or-id> --indexed` (or `--with cursor\|codex\|terminal\|finder\|remote`) |
-| List recent sessions across Codex, Antigravity, Cursor, CodeBuddy | `mappo sessions [--project <name-or-id>] [--agent codex\|antigravity\|cursor\|codebuddy] [--limit 10] --json` |
+| Find a repo by name or path fragment | `mappo projects --name <query> --json` or `mappo projects --path-contains <query> --json` |
+| Cross-tool recent activity / weekly review | `mappo projects --recent --since 7d --json` |
+| Filter by specific Agent / editor | `mappo projects --agent <codex\|cursor\|claude\|antigravity\|codebuddy\|workbuddy\|dsh\|vscode> --json` |
+| Inspect project evidence, multi-roots, and sources | `mappo inspect <project_id> --json` |
+| List a repository's current Git worktrees | `mappo inspect <project_id> --json` (read `git_worktrees` for path, refs, availability, and current worktree) |
+| Audit reclaimable dependencies, duplicate clones & sandboxes | `mappo hygiene --json` |
+| Check missing sources or macOS permission issues | `mappo doctor --json` |
+| Preview how `mappo open` will launch a project | `mappo open <name-or-id> --dry-run --json` |
+| Open a project in its most recent IDE / Agent (on explicit request) | `mappo open <name-or-id>` (or `--with cursor\|codex\|terminal\|finder\|remote`) |
+| List recent sessions across Codex, Antigravity, Cursor, CodeBuddy | `mappo sessions [--project <name-or-path>] [--agent codex\|antigravity\|cursor\|codebuddy] [--limit 10] --json` |
 | Read & hand off a session from another Agent (accepts `codex://`, `codex resume`, `conversation://`, `<agent>:<id>`, or bare UUID) | `mappo handoff "<ref-or-command>" --turns 6` (or `--json`) |
 
 ## 3. Interpretation & Safety Rules
 
-- **Native macOS prototype**. In a source checkout on macOS 14+ with Xcode and command line tools, build with `python3 -B scripts/build_macos.py`. On request, launch with `open dist/Mappo.app` for a read-only file tree and multi-root Git review. The picker groups native records with identical ordered local roots. Manually selected directories last for the current run.
+- **Native macOS prototype**. In a source checkout on macOS 14+ with Xcode and command line tools, build with `python3 -B scripts/build_macos.py`. On request, launch with `open dist/Mappo.app`. Import and save multi-root workspaces, review uncommitted changes across linked worktrees, browse one directory at a time and read local Cursor, Codex and Antigravity sessions. Drafts stay in memory. Users paste and send messages in the target GUI. Opening multiple roots in Cursor or Antigravity IDE creates a Mappo-managed workspace file. Codex accepts one selected root.
 
 - **Respect evidence boundaries**: `kind="native"` indicates an explicit workspace registration; `kind="inferred"` comes from session history or cwd logs and may include temporary task directories; `asset_kind="sandbox"` denotes agent-managed sandboxes or Git worktrees. Do not present sandboxes or inferred cache paths as confirmed standalone projects without checking `mappo inspect`.
 - **Respect session coverage**: `mappo sessions` and `mappo handoff` read transcripts strictly on demand without indexing chat bodies into `index.sqlite`. Check `coverage` (`full`, `summary_only`, `meta_and_diffs`, `meta_only`) and surface `limitations` honestly (for example, CodeBuddy CN IDE sessions only expose local metadata and `edit-sessions` file diffs, whereas CodeBuddy CLI, Codex, Antigravity, and Cursor transcripts expose full turns).

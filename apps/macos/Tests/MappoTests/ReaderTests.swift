@@ -2,6 +2,45 @@ import XCTest
 @testable import Mappo
 
 final class ReaderTests: XCTestCase {
+    func testMarkdownBlocksAndInlineStyles() throws {
+        let document = MarkdownDocument("""
+        ## 进度
+
+        > 1. 保留**加粗**文字
+        > 2. 下一步
+
+        ```swift
+        let sample = "**literal**"
+        ```
+        """)
+        XCTAssertEqual(document.blocks.first?.heading, 2)
+        let quoted = document.blocks.filter(\.quoted)
+        XCTAssertEqual(quoted.compactMap(\.marker), ["1.", "2."])
+        let first = try XCTUnwrap(quoted.first)
+        XCTAssertEqual(String(first.text.characters), "保留加粗文字")
+        XCTAssertTrue(first.text.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+        let code = try XCTUnwrap(document.blocks.last)
+        XCTAssertTrue(code.code)
+        XCTAssertTrue(String(code.text.characters).contains("**literal**"))
+        XCTAssertTrue(Selection.file("/demo/README.MD").isMarkdown)
+        XCTAssertFalse(Selection.file("/demo/main.swift").isMarkdown)
+    }
+
+    func testMarkdownTablesWithMissingCells() throws {
+        let document = MarkdownDocument("""
+        | A | B |
+        |---|---|
+        |   | 2 |
+
+        | C | D |
+        |---|---|
+        | 3 | 4 |
+        """)
+        XCTAssertEqual(document.blocks.count, 2)
+        let row = try XCTUnwrap(document.blocks.first?.table.last)
+        XCTAssertEqual(row.map { String($0.characters) }, ["", "2"])
+    }
+
     func testGroupedStatusAndRename() {
         let input = "## topic...origin/topic [ahead 1]\0RM new name\0old name\0UU merge\0?? 新增\n行\0"
         let state = Git.parse(Output(data: Data(input.utf8)), root: "/sample")
