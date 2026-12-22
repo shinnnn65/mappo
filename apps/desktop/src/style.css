@@ -54,6 +54,7 @@
   --scrollbar-thumb: rgba(0, 0, 0, 0.14);
   --scrollbar-thumb-hover: rgba(0, 0, 0, 0.28);
   --repo-head-bg: #f1f2f5;
+  --folder-fg: #d2a24c;
 }
 
 :root[data-theme="dark"] {
@@ -96,6 +97,7 @@
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.30);
   --repo-head-bg: #1c1d23;
+  --folder-fg: #e0b45f;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -756,6 +758,20 @@ svg { display: block; flex: none; stroke: currentColor; fill: none; stroke-width
 .flag { font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--warn); flex-shrink: 0; }
 .flag.is-add { color: var(--plus-fg); }
 .file-row.is-active .flag { color: inherit; }
+.tree-changes, .wt-changes:has(.tree-folder) { padding-left: 4px; padding-right: 4px; }
+.wt-changes:has(.tree-folder) { padding-bottom: 4px; }
+.tree-folder {
+  width: 100%; display: flex; align-items: center; gap: 4px;
+  padding: 5px 8px; border-radius: 6px; font-size: 12px; color: var(--text);
+  justify-content: flex-start; text-align: left;
+}
+.tree-folder:hover { background: var(--hover); }
+.tree-chev { flex-shrink: 0; color: var(--muted); }
+.tree-folder-icon { flex-shrink: 0; color: var(--folder-fg); }
+.wt-changes .file-row { gap: 6px; padding-right: 8px; }
+.wt-changes .file-row > .truncate { flex: 1 1 auto; text-align: left; }
+.tree-duplicate { flex-shrink: 0; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.wt-changes .file-row.is-active .tree-duplicate { color: inherit; opacity: 0.72; }
 
 /* Detail Header & Elastic Copy Morph */
 .detail-head {

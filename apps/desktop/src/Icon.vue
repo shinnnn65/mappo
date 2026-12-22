@@ -35,4 +35,6 @@ defineProps<{ name: string }>()
   <svg v-else-if="name === 'clock'" aria-hidden="true" viewBox="0 0 20 20" width="13.5" height="13.5"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.2V10l2.6 1.6"/></svg>
   <svg v-else-if="name === 'grip'" aria-hidden="true" viewBox="0 0 20 20" width="13.5" height="13.5"><circle cx="7.5" cy="5.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="5.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="7.5" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="7.5" cy="14.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="14.5" r="1.1" fill="currentColor" stroke="none"/></svg>
   <svg v-else-if="name === 'xmark'" aria-hidden="true" viewBox="0 0 12 12" width="10" height="10"><path d="m3 3 6 6M9 3 3 9"/></svg>
+  <svg v-else-if="name === 'list'" aria-hidden="true" viewBox="0 0 20 20" width="14" height="14"><path d="M7 5h9M7 10h9M7 15h9M4 5h.01M4 10h.01M4 15h.01"/></svg>
+  <svg v-else-if="name === 'tree'" aria-hidden="true" viewBox="0 0 20 20" width="14" height="14"><path d="M4 4v12M4 7h4M4 12h4"/><rect x="9" y="4.5" width="7" height="5" rx="1"/><rect x="9" y="10.5" width="7" height="5" rx="1"/></svg>
 </template>

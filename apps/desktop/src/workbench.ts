@@ -8,6 +8,7 @@ export function label(agent: string, editor = true) {
   return agent === 'antigravity' && editor ? 'Antigravity IDE' : agent[0].toUpperCase() + agent.slice(1)
 }
 type SortMode = 'activity' | 'manual'
+export type ChangeView = 'tree' | 'flat'
 export interface Space {
   id: string
   name: string
@@ -18,6 +19,7 @@ export const defaultSpace = 'default'
 export const defaults = {
   appearance: '系统', defaultAgent: 'cursor', defaultBrowserMode: '变更',
   restoreLastWorkspace: true, watchChanges: true, chatFontSize: 14,
+  changeView: 'tree' as ChangeView,
   workspaceSort: 'activity' as SortMode,
   workspaceOrder: [] as string[]
 }
@@ -246,6 +248,13 @@ export interface Row { tree: Tree; change: Change }
 export const rows = computed<Row[]>(() => trees.value.flatMap(tree => tree.changes.map(change => ({ tree, change }))))
 export const incomplete = computed(() => trees.value.some(t => t.error || t.partial))
 export const folded = reactive(new Set<string>())
+export function toggleChangeView() {
+  prefs.changeView = prefs.changeView === 'tree' ? 'flat' : 'tree'
+}
+export function toggleChange(key: string) {
+  if (folded.has(key)) folded.delete(key)
+  else folded.add(key)
+}
 export const positions = new Map<string, number>()
 export const where = reactive({ tab: '变更', root: '', path: '', group: '', filter: '', session: '' })
 const locations = new Map<string, typeof where>()
@@ -275,10 +284,14 @@ export function select(row: Row) {
   go(changeLocation(row))
   unfold(row)
 }
-function unfold({tree, change}: Row) {
+export function unfold({tree, change}: Row) {
   folded.delete(tree.repo)
   folded.delete(tree.root)
   folded.delete(tree.root + ':' + change.group)
+  const parts = change.path.split(/[\\/]/).filter(Boolean)
+  for (let index = 1; index < parts.length; index++) {
+    folded.delete(tree.root + ':' + change.group + ':' + parts.slice(0, index).join('/'))
+  }
 }
 export function step(delta: number) {
   const row = rows.value[selected.value + delta]
@@ -443,6 +456,7 @@ export async function init() {
     const appearance = localStorage.getItem('appearance')
     const prior = appearance === 'dark' ? '深色' : appearance === 'light' ? '浅色' : '系统'
     Object.assign(prefs, data.prefs || (stored ? JSON.parse(stored) : {appearance: prior}))
+  if (prefs.changeView !== 'flat') prefs.changeView = 'tree'
     watch(prefs, () => localStorage.setItem('preferences', JSON.stringify(prefs)), { immediate: true })
   } catch (error) { toast(String(error)) }
   await discover()

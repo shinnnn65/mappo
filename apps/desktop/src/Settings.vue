@@ -6,7 +6,7 @@ import { settings, saved, detected, workspaceName, current, workspaces, openWork
 import { confirmAction } from './menu'
 const query = ref('')
 const sections = [
-  ['常规','sliders','默认应用、启动方式与文件监听','默认 刷新 恢复 工作区 视图 agent cursor codex antigravity'],
+  ['常规','sliders','默认应用、变更显示与文件监听','默认 刷新 恢复 工作区 视图 变更 列表 平铺 文件树 agent cursor codex antigravity'],
   ['外观','sun','窗口主题与会话阅读字号','浅色 深色 跟随系统 字体 对话 appearance theme'],
   ['键盘快捷键','grid','应用内的键盘操作','搜索 前进 后退 设置 刷新 shortcut'],
   ['工作区','folder','已保存的工作区与本地目录扫描','导入 编辑 移除 workspace'],
@@ -34,7 +34,7 @@ function forget(w:Workspace) {
   })
 }
 function reset() {
-  confirmAction('重置应用偏好？','恢复默认外观、应用、启动和监听选项，保留已保存的工作区。',() => {
+  confirmAction('重置应用偏好？','恢复默认外观、应用、变更显示、启动和监听选项，保留已保存的工作区。',() => {
     Object.assign(prefs,defaults)
     toast('已重置应用偏好')
   })
@@ -65,6 +65,9 @@ function reset() {
           <label class="settings-row"><strong>新工作区默认视图</strong>
             <select v-model="prefs.defaultBrowserMode"><option v-for="t in tabs" :key="t">{{t}}</option></select>
           </label>
+          <div class="settings-row"><div><strong>变更显示形式</strong><span>默认以目录层级显示，也可按工作树与状态平铺</span></div>
+            <div class="seg"><button :class="{'is-active':prefs.changeView==='tree'}" @click="prefs.changeView='tree'">文件树</button><button :class="{'is-active':prefs.changeView==='flat'}" @click="prefs.changeView='flat'">平铺</button></div>
+          </div>
           <div class="settings-row"><strong>启动时恢复上次工作区</strong>
             <button class="toggle" role="switch" :aria-checked="prefs.restoreLastWorkspace" :class="{'is-on':prefs.restoreLastWorkspace}" @click="prefs.restoreLastWorkspace=!prefs.restoreLastWorkspace"></button>
           </div>

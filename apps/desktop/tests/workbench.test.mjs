@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { createServer } from 'vite'
-import { h } from 'vue'
+import { createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 // Reuse the application's TypeScript loader in-process, without a listening port.
@@ -205,7 +205,7 @@ test('spaces persist one membership, independent order and live activity without
   let times = { a: '2026-01-01', b: '2026-01-02' }
   globalThis.window = { __TAURI__: { core: { invoke: async (_, { input }) => {
     assert.equal(input.op, 'activity')
-    return times
+    return {activity: times, statuses: []}
   } } } }
   t.after(() => {
     delete globalThis.matchMedia
@@ -311,4 +311,113 @@ test('dropping a workspace or space switches only the affected group to manual o
   state.moveWorkspace('b', '', false, 'empty')
   assert.deepEqual(groups(), [['b'], ['c', 'a', 'd'], []])
   assert.equal(state.visibleSpaces.value[0].sort, 'manual')
+})
+
+test('change files form a directory tree and keep multiple worktree states distinct', async t => {
+  const { changeTree, changeFolders } = await vite.ssrLoadModule('/src/changeTree.ts')
+  const tree = (root, changes) => ({root, repo: root + '/.git', branch: 'main', linked: false,
+    missing: false, error: '', partial: false, changes})
+  const rows = [
+    tree('/example/repo', [
+      {path: 'docs/architecture/architecture.md', group: '未暂存', status: 'M'},
+      {path: 'package.json', group: '未暂存', status: 'M'},
+      {path: 'docs/architecture/architecture.md', group: '已暂存', status: 'M'}
+    ]),
+    { ...tree('/example/repo-wt', [{path: 'docs/architecture/architecture.md', group: '未暂存', status: 'M'}]), linked: true }
+  ].flatMap(item => item.changes.map(change => ({tree: item, change})))
+  const nodes = changeTree(rows)
+  assert.deepEqual(nodes.map(node => [node.type, node.name]), [['folder','docs'], ['file','package.json']])
+  const docs = nodes[0]
+  assert.equal(docs.path, 'docs')
+  assert.deepEqual(docs.children.map(node => [node.type,node.name]), [['folder','architecture']])
+  const files = docs.children[0].children
+  assert.equal(files.length, 1)
+  assert.equal(files[0].name, 'architecture.md')
+  assert.equal(files[0].rows.length, 3)
+  assert.equal(new Set(files.flatMap(node => node.rows.map(row => row.tree.root))).size, 2)
+  assert.deepEqual(changeFolders(rows), ['docs','docs/architecture'])
+})
+
+test('selection unfolds every ancestor in the default change tree', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts?change-tree')
+  const root = '/example/repo'
+  const change = {path: 'docs/architecture/architecture.md', group: '已暂存', status: 'M'}
+  state.current.value = {id:'demo', roots:[root]}
+  state.trees.value = [{root, repo:root+'/.git', branch:'main', linked:false,
+    missing:false, error:'', partial:false, changes:[change]}]
+  state.folded.clear()
+  assert.equal(state.prefs.changeView, 'tree')
+  for (const path of [root+':已暂存:docs',root+':已暂存:docs/architecture',root,root+'/.git']) state.folded.add(path)
+  state.select(state.rows.value[0])
+  assert.equal(state.folded.has(root+':已暂存:docs'), false)
+  assert.equal(state.folded.has(root+':已暂存:docs/architecture'), false)
+  state.prefs.changeView = 'flat'
+  assert.equal(state.folded.has(root), false)
+})
+
+test('one status button toggles change views and tree indentation stays proportional to depth', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts?change-view')
+  const { treeIndent } = await vite.ssrLoadModule('/src/changeTree.ts')
+  assert.equal(state.prefs.changeView, 'tree')
+  state.toggleChangeView()
+  assert.equal(state.prefs.changeView, 'flat')
+  state.toggleChangeView()
+  assert.equal(state.prefs.changeView, 'tree')
+  assert.equal(treeIndent(0), '6px')
+  assert.equal(treeIndent(3, 12), '48px')
+  assert.equal(treeIndent(8, 12), '98px')
+})
+
+test('change view replaces only files inside state panels and preserves outer sections', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = {
+    documentElement: { dataset: {}, style: { setProperty() {} } },
+    querySelector: () => null
+  }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts')
+  const { default: Changes } = await vite.ssrLoadModule('/src/Changes.vue')
+  const { default: Icon } = await vite.ssrLoadModule('/src/Icon.vue')
+  const root = '/example/repo'
+  state.current.value = {id:'demo', roots:[root]}
+  state.trees.value = [{root, repo:root+'/.git', branch:'main', linked:false,
+    missing:false, error:'', partial:false, changes:[
+      {path:'docs/architecture/architecture.md', group:'未暂存', status:'M'},
+      {path:'package.json', group:'未暂存', status:'M'}
+    ]}]
+  state.folded.clear()
+  const render = async () => {
+    const app = createSSRApp({ render: () => h(Changes) })
+    app.component('Icon', Icon)
+    return renderToString(app)
+  }
+  state.prefs.changeView = 'tree'
+  const tree = await render()
+  for (const text of ['全部目录','repo','当前','main','未暂存','docs','architecture.md','package.json']) {
+    assert.match(tree, new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  }
+  assert.match(tree, /tree-folder/)
+  assert.doesNotMatch(tree, /file-dir/)
+  state.prefs.changeView = 'flat'
+  const flat = await render()
+  for (const text of ['全部目录','repo','当前','main','未暂存','architecture.md','package.json']) {
+    assert.match(flat, new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  }
+  assert.match(flat, /file-dir/)
+  assert.doesNotMatch(flat, /tree-folder/)
 })
