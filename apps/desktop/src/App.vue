@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { connectTurns } from './turns'
 import PopupMenu from './PopupMenu.vue'
 import WorkspaceGroups from './WorkspaceGroups.vue'
 import FilterPopover from './FilterPopover.vue'
@@ -100,6 +101,7 @@ onMounted(() => {
   window.addEventListener('pointerdown', event => {
     if (!(event.target as HTMLElement).closest('.popup')) menu.value = undefined
   })
+  void connectTurns().catch(() => {})
   return init()
 })
 </script>

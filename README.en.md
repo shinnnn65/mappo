@@ -255,7 +255,9 @@ To detect private or internal extensions/tools without modifying the codebase, c
 
 The Tauri 2, Rust and Vue 3 desktop workbench lives in `apps/desktop/`. macOS supports automatic discovery, session reading and first-run import of workspaces and preferences from the Swift app. Windows and Linux have a manual folder picker pending on-device verification.
 
-Import, merge and save multi-root workspaces in the sidebar. Changes groups uncommitted diffs by repository and worktree. Use J / K to navigate. Sessions reads local Cursor, Codex and Antigravity history by directory. Copy context or a draft and send it in the original app. Overview shows current branches and Files browses one folder at a time. Mappo reuses or creates multi-root workspace files for Cursor and Antigravity IDE and offers a folder picker for Codex.
+Import, merge and save multi-root workspaces in the sidebar. Changes groups uncommitted diffs by repository and worktree. Use J / K to navigate. Sessions reads local Cursor, Codex and Antigravity history by directory. Copy context or hand off the session to another app. Overview shows current branches and Files browses one folder at a time. Mappo reuses or creates multi-root workspace files for Cursor and Antigravity IDE and offers a folder picker for Codex.
+
+Sessions previews local images and follows appended messages. On macOS, Settings → Agent Integrations adds or removes status hooks per application. Review Codex hooks in Codex before use. Codex threads that can reply directly show a composer for streaming replies, approvals and interruption through the local App Server; other sessions keep only Copy Context and Hand Off. The original client may retain the writer after a turn finishes. Copy the draft and open the original thread, or retry after that client releases the thread.
 
 ### Agent development and checks
 

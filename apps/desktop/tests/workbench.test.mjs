@@ -123,6 +123,60 @@ test('AgentIcon renders bundled real icons and falls back for unknown agents', a
   assert.match(fallback, />O</)
 })
 
+test('session identity and status components share one presentation across lists and feed', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+  })
+  const { default: AgentIdentity } = await vite.ssrLoadModule('/src/AgentIdentity.vue')
+  const { default: AgentIcon } = await vite.ssrLoadModule('/src/AgentIcon.vue')
+  const { default: RunStatus } = await vite.ssrLoadModule('/src/RunStatus.vue')
+  const app = createSSRApp({ render: () => h('div', [
+    h(AgentIdentity, { agent: 'cursor', size: 15 }, () => h(RunStatus, { status: 'completed' })),
+    h(AgentIdentity, { agent: 'codex', size: 16, showName: true }, () => h(RunStatus, { status: 'running' }))
+  ]) })
+  app.component('AgentIcon', AgentIcon)
+  const html = await renderToString(app)
+  assert.equal((html.match(/agent-identity/g) || []).length, 2)
+  assert.match(html, /title="Cursor"[^>]*aria-label="Cursor"/)
+  assert.match(html, /is-header/)
+  assert.match(html, /<span class="agent-name">Codex<\/span>/)
+  assert.equal((html.match(/run-loading/g) || []).length, 1)
+  assert.match(html, /data-status="completed">已完成/)
+})
+
+test('message feed groups consecutive turns and keeps one identity header per agent block', async () => {
+  const { groupFeed } = await vite.ssrLoadModule('/src/feed.ts')
+  const messages = [
+    { role: 'user', text: '第一问' },
+    { role: 'assistant', text: '进度一' },
+    { role: 'assistant', text: '进度二' },
+    { role: 'user', text: '第二问' },
+    { role: 'assistant', text: '回答' }
+  ]
+  assert.deepEqual(groupFeed([]), [])
+  assert.deepEqual(groupFeed(messages), [
+    { role: 'user', messages: [messages[0]] },
+    { role: 'agent', messages: [messages[1], messages[2]] },
+    { role: 'user', messages: [messages[3]] },
+    { role: 'agent', messages: [messages[4]] }
+  ])
+  assert.deepEqual(groupFeed(messages, { prompt: '第三问', text: '正在输出' }), [
+    { role: 'user', messages: [messages[0]] },
+    { role: 'agent', messages: [messages[1], messages[2]] },
+    { role: 'user', messages: [messages[3]] },
+    { role: 'agent', messages: [messages[4]] },
+    { role: 'user', messages: [{ role: 'user', text: '第三问' }] },
+    { role: 'agent', messages: [{ role: 'agent', text: '正在输出' }], live: true }
+  ])
+  assert.deepEqual(groupFeed([messages[4]], { prompt: '回答', text: '' }), [
+    { role: 'agent', messages: [messages[4]] },
+    { role: 'agent', messages: [{ role: 'agent', text: '' }], live: true }
+  ])
+})
+
 test('initial refresh folds linked worktrees even when they hold changes', async t => {
   const root = '/example/repo'
   const linked = '/example/repo-wt'
@@ -311,6 +365,40 @@ test('dropping a workspace or space switches only the affected group to manual o
   state.moveWorkspace('b', '', false, 'empty')
   assert.deepEqual(groups(), [['b'], ['c', 'a', 'd'], []])
   assert.equal(state.visibleSpaces.value[0].sort, 'manual')
+})
+
+test('live runs are deduplicated, expire and follow the nearest shared workspace root', async t => {
+  globalThis.matchMedia = () => ({matches:false})
+  globalThis.document = {documentElement:{dataset:{},style:{setProperty(){}}}}
+  globalThis.window = {setTimeout:()=>0}
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+    delete globalThis.window
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts?runs')
+  state.detected.value = [
+    {id:'parent',roots:['/projects']}, {id:'one',roots:['/projects/demo','/docs']},
+    {id:'two',roots:['/projects/demo']}
+  ]
+  const time = Date.now()
+  const event = {agent:'codex',nativeID:'sample',roots:['/projects/demo/src','/docs'],time,status:'running'}
+  state.updateRun(event)
+  state.updateRun({...event, status:'waitingApproval', time:time+1})
+  state.updateRun(event)
+  assert.equal(state.workspaceRuns.value.size,2)
+  assert.deepEqual(state.workspaceRuns.value.get('one'),{count:1,waiting:true})
+  assert.equal(state.sessionRunCount.value,0)
+  state.current.value = state.detected.value[1]
+  assert.equal(state.sessionRunCount.value,1)
+  state.current.value = state.detected.value[2]
+  assert.equal(state.sessionRunCount.value,1)
+  state.updateRun({...event, status:'completed', time:time+2})
+  assert.equal(state.workspaceRuns.value.size,0)
+  assert.equal(state.sessionRunCount.value,0)
+  state.updateRun({...event,nativeID:'other'})
+  state.expireRuns(time+901000)
+  assert.equal(state.runs.size,0)
 })
 
 test('change files form a directory tree and keep multiple worktree states distinct', async t => {

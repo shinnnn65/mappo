@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, reactive, watch } from 'vue'
 import { request, type Workspace } from './bridge'
 import { settings, saved, detected, workspaceName, current, workspaces, openWorkspace, revealWorkspace, prefs, defaults, choose, edit, discover, discovering,
   agents, label, tabs, toast, configPath } from './workbench'
@@ -9,6 +9,7 @@ const sections = [
   ['常规','sliders','默认应用、变更显示与文件监听','默认 刷新 恢复 工作区 视图 变更 列表 平铺 文件树 agent cursor codex antigravity'],
   ['外观','sun','窗口主题与会话阅读字号','浅色 深色 跟随系统 字体 对话 appearance theme'],
   ['键盘快捷键','grid','应用内的键盘操作','搜索 前进 后退 设置 刷新 shortcut'],
+  ['Agent 集成','chat','在本机接收会话运行状态','hooks codex cursor antigravity'],
   ['工作区','folder','已保存的工作区与本地目录扫描','导入 编辑 移除 workspace'],
   ['隐私与存储','shield','本地配置、数据和偏好','清除 缓存 重置 privacy'],
   ['关于','info','Mappo 版本与架构','about']
@@ -16,14 +17,32 @@ const sections = [
 const shortcuts = [
   ['打开目录','⌘O'],['搜索工作区','⌘K'],['刷新当前工作区','⌘R'],['重新扫描工作区','⇧⌘R'],
   ['切换一级视图','⌘1 – ⌘4'],['后退 / 前进','⌘[ / ⌘]'],['上一项 / 下一项变更','K / J'],
-  ['复制并打开草稿','⌘↩'],['打开设置','⌘,'],['返回应用','Esc']
+  ['发送会话消息','⌘↩'],['打开设置','⌘,'],['返回应用','Esc']
 ]
 const groups = computed(() => [
-  {title:'应用',items:sections.slice(0,3)},
-  {title:'数据与隐私',items:sections.slice(3,5)},
-  {title:'其他',items:sections.slice(5)}
+  {title:'应用',items:sections.slice(0,4)},
+  {title:'数据与隐私',items:sections.slice(4,6)},
+  {title:'其他',items:sections.slice(6)}
 ].map(g => ({...g,items:g.items.filter(s=>s.join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))})).filter(g=>g.items.length))
 const section = computed(() => sections.find(s=>s[0]===settings.value)!)
+const hooks = reactive<Record<string, boolean | undefined>>({})
+const pending = reactive(new Set<string>())
+const hookErrors = reactive<Record<string, string>>({})
+async function syncHook(agent:string, enabled?:boolean) {
+  if (pending.has(agent)) return
+  pending.add(agent)
+  hookErrors[agent] = ''
+  try {
+    hooks[agent] = await request(enabled === undefined ? 'hookStatus' : 'configureHook','',{agent,enabled})
+  } catch (error) {
+    hookErrors[agent] = String(error)
+  } finally {
+    pending.delete(agent)
+  }
+}
+watch(settings, name => {
+  if (name === 'Agent 集成') agents.forEach(agent => syncHook(agent))
+}, {immediate:true})
 function forget(w:Workspace) {
   confirmAction('移除工作区？','仅从已保存列表中移除「'+workspaceName(w)+'」，保留本地目录和文件。',async () => {
     saved.value=await request('forget','',{id:w.id})
@@ -86,6 +105,19 @@ function reset() {
         <div class="settings-card" v-else-if="settings==='键盘快捷键'">
           <div v-for="[name,key] in shortcuts" :key="name" class="settings-row"><strong>{{name}}</strong><kbd>{{key}}</kbd></div>
         </div>
+        <template v-else-if="settings==='Agent 集成'">
+          <div class="settings-card">
+            <div v-for="agent in agents" :key="agent" class="settings-row">
+              <div class="grow"><strong>{{label(agent,false)}}</strong>
+                <span>{{hookErrors[agent] || (hooks[agent]?'已配置 · '+(agent==='codex'?'请在 Codex 中审核并信任 Hooks':'重新打开应用后生效'):'接收运行、等待和结束事件')}}</span>
+              </div>
+              <button class="toggle" role="switch" :aria-label="label(agent,false)+' 状态监听'"
+                :aria-checked="!!hooks[agent]" :class="{'is-on':hooks[agent]}" :disabled="pending.has(agent) || hooks[agent]===undefined"
+                @click="syncHook(agent,!hooks[agent])"></button>
+            </div>
+          </div>
+          <p class="sub">开启后在对应应用的用户级 hooks.json 添加 Mappo 监听命令。关闭时移除该命令。仅传递会话标识、目录和运行状态。</p>
+        </template>
         <template v-else-if="settings==='工作区'">
           <div class="settings-card">
             <div class="settings-row">
@@ -104,7 +136,7 @@ function reset() {
           </div>
         </template>
         <div class="settings-card" v-else-if="settings==='隐私与存储'">
-          <div class="settings-row"><div><strong>本地只读会话</strong><span>按需读取会话，正文和草稿仅保留在内存中。</span></div></div>
+          <div class="settings-row"><div><strong>会话与草稿</strong><span>Mappo 按需读取本地记录，草稿只保留在内存。可直接对话的 Codex 会话由本机 Codex 发送并保存到原会话；其他会话可复制上下文并交给目标应用。</span></div></div>
           <div class="settings-row"><div><strong>工作区记录</strong><span>{{configPath}}</span></div><button class="action-btn" @click="request('settings')">显示位置</button></div>
           <div class="settings-row"><strong>多目录工作区配置目录</strong><button class="action-btn" @click="request('generated')">显示位置</button></div>
           <div class="settings-row"><strong>清除上次工作区记录</strong><button class="action-btn" @click="prefs.lastWorkspace='';toast('已清除上次工作区记录')">清除</button></div>

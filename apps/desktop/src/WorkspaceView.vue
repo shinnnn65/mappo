@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { workspaceName, current, rows, busy, refresh, previous, next, move, tabs, icons, tab, where, agents, label, incomplete, statusError } from './workbench'
+import { workspaceName, current, rows, busy, refresh, previous, next, move, tabs, icons, tab, where, agents, label, incomplete, statusError, sessionRunCount } from './workbench'
 import { openAgent, workspaceMenu } from './menu'
 import Changes from './Changes.vue'
 import Files from './Files.vue'
@@ -30,7 +30,9 @@ function resize(event: PointerEvent) {
         <div class="thumb" :style="{width:'34px',transform:'translateX('+(tabs.indexOf(where.tab)*36+3)+'px)'}"></div>
         <button v-for="(name,i) in tabs" :key="name" :data-tip="name+' ⌘'+(i+1)" :aria-label="name"
           :class="{'is-active':where.tab===name}" @click="tab(name)">
-          <Icon :name="icons[i]"/><span v-if="i===0 && rows.length" class="tab-badge">{{rows.length}}{{incomplete?'+':''}}</span>
+          <Icon :name="icons[i]"/>
+          <span v-if="i===0 && rows.length" class="tab-badge">{{rows.length}}{{incomplete?'+':''}}</span>
+          <span v-else-if="i===1 && sessionRunCount" class="tab-badge" :aria-label="sessionRunCount+' 条运行中的会话'">{{sessionRunCount}}</span>
         </button>
       </nav>
     </div>

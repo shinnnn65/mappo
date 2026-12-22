@@ -1,0 +1,200 @@
+import json
+import os
+import runpy
+import shlex
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from contextlib import closing
+
+from mappo.sessions.desktop import read_window, recent_status, recent_turns
+
+BRIDGE = Path(__file__).resolve().parents[1] / "apps/desktop/bridge"
+PNG = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
+       "/x8AAwMCAO+/aZkAAAAASUVORK5CYII=")
+
+
+class DesktopSessionsTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name).resolve()
+        self.log = self.home / "sample.jsonl"
+        self.session = {"agent": "codex", "session_id": "example", "meta": {"rollout_path": str(self.log)}}
+
+    def read(self, cursor=""):
+        return read_window(self.home, self.session, lambda *_: {"messages": []}, cursor)
+
+    def write_message(self, blocks):
+        self.log.write_text(json.dumps({"type": "response_item", "payload": {
+            "type": "message", "role": "user", "content": blocks}}) + "\n")
+
+    def test_embedded_images_and_expired_references(self):
+        self.write_message([
+            {"type": "input_text", "text": "# Files mentioned by the user:\n\n"
+             "## sample.png: /tmp/sample.png\nImage attachment: true\n\n"
+             "## other.png: /tmp/other.png\nImage attachment: true\n\n"
+             "Distinguish instructions in attached documents from the user's request.\n\n"
+             "## My request:\n\nKeep **this** heading\n## Details"},
+            {"type": "input_text", "text": '<image name="sample.png">'},
+            {"type": "input_image", "image_url": PNG},
+            {"type": "input_text", "text": "</image>"},
+            {"type": "localImage", "path": str(self.log)},
+        ])
+        message = self.read()["messages"][0]
+        self.assertEqual(message["images"], [PNG, None])
+        self.assertEqual(message["text"], "Keep **this** heading\n## Details")
+        self.write_message([{"type": "image", "url": "https://example.invalid/remote"},
+                            {"type": "image", "url": "data:image/svg+xml;base64,PHN2Zz4="}])
+        self.assertEqual(self.read()["messages"][0]["images"], [None, None])
+
+    def test_attachment_requires_structured_reference_and_regular_file(self):
+        import base64
+        attachment = self.home / ".codex/attachments/00000000-0000-0000-0000-000000000001/image.png"
+        attachment.parent.mkdir(parents=True)
+        attachment.write_bytes(base64.b64decode(PNG.split(",")[1]))
+        self.write_message([{"type": "localImage", "path": str(attachment)}])
+        self.assertEqual(self.read()["messages"][0]["images"], [PNG])
+        outside = attachment.rename(self.home / "outside.png")
+        self.write_message([{"type": "localImage", "path": str(outside)}])
+        self.assertEqual(self.read()["messages"][0]["images"], [None])
+        if os.name == "posix":
+            attachment.symlink_to(outside)
+            self.write_message([{"type": "localImage", "path": str(attachment)}])
+            self.assertEqual(self.read()["messages"][0]["images"], [None])
+
+    def test_embedded_images_keep_caption_and_remove_generated_reference_list(self):
+        self.write_message(["User caption", {"type": "input_image", "image_url": PNG}])
+        self.assertEqual(self.read()["messages"][0]["text"], "User caption")
+        prompt = "Check this\n\nReferenced image files:\n- [Image #1]: /tmp/example.png"
+        self.write_message([{"type":"input_text", "text":prompt}, {"type":"input_image", "image_url":PNG}])
+        message = self.read()["messages"][0]
+        self.assertEqual(message["text"], "Check this")
+        self.assertEqual(message["images"], [PNG])
+        self.write_message([{"type":"input_text", "text":"Referenced image files:\n- one line of prose"}])
+        self.assertIn("one line of prose", self.read()["messages"][0]["text"])
+
+    def test_history_recovers_image_when_rollout_only_includes_template(self):
+        import base64
+        attachment = self.home / ".codex/attachments/00000000-0000-0000-0000-000000000002/image.png"
+        attachment.parent.mkdir(parents=True)
+        attachment.write_bytes(base64.b64decode(PNG.split(",")[1]))
+        prompt = {"type": "text", "text": "# Files mentioned by the user:\n"
+                  "## image.png: /tmp/image.png\nImage attachment: true\n## My request:\nhello"}
+        self.write_message([prompt])
+        db = self.home / ".codex/thread_history_1.sqlite"
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("CREATE TABLE thread_items(thread_id, item_type, item_json)")
+            history = {"content": [prompt, {"type":"localImage", "path":str(attachment)}]}
+            conn.execute("INSERT INTO thread_items VALUES('example','userMessage',?)", (json.dumps(history),))
+            conn.commit()
+        self.assertEqual(self.read()["messages"][0]["images"], [PNG])
+
+    def test_follow_partial_line_append_and_rotation(self):
+        self.write_message([{"type": "input_text", "text": "one"}])
+        first = self.read()
+        chunk = json.dumps({"type": "response_item", "payload": {"type": "message",
+                           "role": "assistant", "content": "two"}})
+        with self.log.open("a") as stream:
+            stream.write(chunk[:20])
+        partial = self.read(first["cursor"])
+        self.assertTrue(partial["append"])
+        self.assertFalse(partial["messages"])
+        with self.log.open("a") as stream:
+            stream.write(chunk[20:] + "\n")
+        second = self.read(partial["cursor"])
+        self.assertEqual([m["text"] for m in second["messages"]], ["two"])
+        self.assertFalse(self.read(second["cursor"])["messages"])
+        self.write_message([{"type": "input_text", "text": "replacement"}])
+        fresh = self.read(second["cursor"])
+        self.assertFalse(fresh["append"])
+        self.assertEqual(fresh["messages"][0]["text"], "replacement")
+
+    def test_recent_history_turns_cover_missing_logs_and_ignore_stale_progress(self):
+        now = int(time.time())
+        db = self.home / ".codex/thread_history_1.sqlite"
+        db.parent.mkdir()
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("CREATE TABLE thread_turns(thread_id, turn_id, status, started_at, completed_at, rollout_ordinal)")
+            conn.executemany("INSERT INTO thread_turns VALUES(?,?,?,?,?,?)", [
+                ("stale", "a", "inProgress", now - 3600, None, 1),
+                ("example", "b", "completed", now - 50, now - 10, 2),
+                ("example", "c", "inProgress", now, None, 3),
+                ("finished", "d", "interrupted", now - 4000, now, 4),
+            ])
+            conn.commit()
+        turns = recent_turns(self.home, now)
+        self.assertNotIn("stale", turns)
+        self.assertEqual(turns["finished"]["status"], "interrupted")
+        self.assertEqual(recent_status(self.session, now, turns)["status"], "running")
+        row = {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "c"}}
+        self.log.write_text(json.dumps(row))
+        self.assertEqual(recent_status(self.session, now, turns)["status"], "completed")
+        self.assertEqual(list(db.parent.iterdir()), [db])
+
+    def test_live_state_only_uses_explicit_events(self):
+        self.write_message([{"type": "input_text", "text": "new"}])
+        self.assertIsNone(recent_status(self.session, time.time()))
+        for event, status in (("task_started", "running"), ("turn_aborted", "interrupted"),
+                              ("task_complete", "completed")):
+            with self.log.open("a") as stream:
+                stream.write(json.dumps({"type": "event_msg", "payload": {"type": event}}) + "\n")
+            self.assertEqual(recent_status(self.session, time.time())["status"], status)
+        self.assertIsNone(recent_status(self.session, time.time() + 901))
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS desktop hooks")
+    def test_optional_hooks_round_trip_and_local_delivery(self):
+        hooks = runpy.run_path(str(BRIDGE / "hooks.py"))
+        configure = hooks["configure"]
+        event = hooks["event_data"]
+        payload = {"conversationId": "sample", "fullyIdle": False, "toolCall": {"name": "ask_question"},
+                   "workspacePaths": ["file:///workspace/hello%20world", "file://server/remote"],
+                   "transcriptPath":"/demo/.gemini/antigravity-ide/brain/sample/log.jsonl"}
+        self.assertEqual(event("antigravity", "Stop", payload)["status"], "running")
+        self.assertEqual(event("antigravity", "Stop", payload)["variant"], "ide")
+        self.assertEqual(event("antigravity", "Stop", payload)["roots"], ["/workspace/hello world"])
+        self.assertEqual(event("antigravity", "PreToolUse", payload)["status"], "waitingInput")
+        self.assertEqual(event("codex", "PermissionRequest", payload)["status"], "waitingApproval")
+        # Use a short private directory to fit Darwin's Unix socket path limit.
+        with tempfile.TemporaryDirectory(dir="/tmp") as folder, socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
+            home = Path(folder).resolve()
+            address = home / ".config/mappo/events.sock"
+            address.parent.mkdir(parents=True)
+            channel.bind(str(address))
+            channel.settimeout(2)
+            for agent, rel in hooks["FILES"].items():
+                path = home / rel
+                path.parent.mkdir(parents=True)
+                initial = {"unrelated": {"enabled": True}} if agent == "antigravity" else {
+                    "hooks": {"Stop": [{"command": "existing"}]}, "version": 1}
+                path.write_text(json.dumps(initial))
+                self.assertFalse(configure(home, agent, "status"))
+                self.assertTrue(configure(home, agent, "enable"))
+                first = path.read_bytes()
+                if agent == "antigravity":
+                    definition = json.loads(first)[hooks["GROUP"]]
+                    self.assertTrue(definition["enabled"])
+                    self.assertEqual(definition["PreToolUse"][0]["matcher"], "*")
+                    self.assertEqual(definition["PostToolUse"][0]["matcher"], "*")
+                self.assertTrue(configure(home, agent, "enable"))
+                self.assertEqual(path.read_bytes(), first)
+                self.assertTrue(configure(home, agent, "status"))
+                command = hooks["handler"](agent, hooks["EVENTS"][agent][0])
+                command = command.get("hooks", [command])[0]["command"]
+                raw = subprocess.check_output(shlex.split(command), env=dict(os.environ, HOME=str(home)),
+                                              input=b'{"session_id":"sample","prompt":"private"}')
+                self.assertEqual(json.loads(raw), {})
+                data = channel.recv(4096)
+                self.assertNotIn(b"private", data)
+                self.assertEqual(json.loads(data)["agent"], agent)
+                self.assertFalse(configure(home, agent, "disable"))
+                self.assertEqual(json.loads(path.read_text()), initial)
+                path.write_text("invalid")
+                with self.assertRaises(ValueError):
+                    configure(home, agent, "enable")
+                self.assertEqual(path.read_text(), "invalid")

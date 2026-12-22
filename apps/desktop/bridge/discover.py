@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 resources = Path(__file__).resolve().parent
@@ -15,6 +16,7 @@ from mappo.core.models import activity_time, root_path, stable_id
 from mappo.providers.cursor import cursor_session_headers
 from mappo.sessions.handoff import list_sessions
 from mappo.sessions.providers import PROVIDERS
+from mappo.sessions.desktop import read_window, recent_status, recent_turns
 
 AGENTS = ("cursor", "codex", "antigravity")
 _GENERATED_DIR = Path(
@@ -98,7 +100,7 @@ def session_headers(paths):
     return sorted(result.values(), key=lambda item: item["updated"], reverse=True)
 
 
-def transcript(agent, variant, native_id):
+def selected_session(agent, variant, native_id):
     if agent not in AGENTS:
         raise ValueError("Unsupported agent")
     home = Path.home()
@@ -106,32 +108,43 @@ def transcript(agent, variant, native_id):
     session = next(item for item in lister(home)
                    if item["session_id"] == native_id
                    and (agent != "antigravity" or item["source"] == variant))
-    detail = reader(home, session)
-    messages = detail["messages"]
-    recent = messages[-100:]
-    return {
-        "summary": (detail.get("summary") or "")[:8000],
-        "limitations": detail.get("limitations") or "",
-        "clipped": len(messages) > len(recent) or any(len(m["text"]) > 12000 for m in recent),
-        "messages": [{"role": m["role"], "text": m["text"][:12000]} for m in recent],
-    }
+    return session, reader
 
 
-def _session_times(agent, home):
+def transcript(agent, variant, native_id, cursor=""):
+    session, reader = selected_session(agent, variant, native_id)
+    return read_window(Path.home(), session, reader, cursor)
+
+
+def live_activity():
+    statuses = []
+    return {"activity": latest_session_activity(statuses), "statuses": statuses}
+
+
+def _session_times(agent, home, statuses=None):
     if agent == "cursor":
         for _, _, created, updated, _, _, roots, tracked in cursor_session_headers(home):
             yield tracked or roots[:1], activity_time(updated) or activity_time(created)
         return
     lister, _ = PROVIDERS[agent]
+    now = time.time()
+    turns = recent_turns(home, now) if statuses is not None and agent == "codex" else {}
+    cutoff = activity_time(now - 1800)
     for row in lister(home):
+        if statuses is not None and agent == "codex" and row["roots"]:
+            stamp = row["updated_at"] or row["created_at"]
+            if row["session_id"] in turns or (stamp and stamp >= cutoff):
+                state = recent_status(row, now, turns)
+                if state:
+                    statuses.append(dict(state, agent=agent, nativeID=row["session_id"], roots=row["roots"]))
         yield row["roots"], row["updated_at"] or row["created_at"]
 
 
-def latest_session_activity():
+def latest_session_activity(statuses=None):
     latest = {}
     for agent in AGENTS:
         try:
-            for roots, stamp in _session_times(agent, Path.home()):
+            for roots, stamp in _session_times(agent, Path.home(), statuses):
                 if stamp:
                     for root in roots:
                         latest[root] = max(latest.get(root, ""), stamp)
@@ -186,11 +199,21 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if not args:
         output = workspaces()
+    elif len(args) == 3 and args[0] == "hooks" and args[2] in ("status", "enable", "disable"):
+        sys.path.insert(0, str(resources))
+        from hooks import configure
+        output = configure(Path.home(), args[1], args[2])
+    elif len(args) == 2 and args[0] == "codexState":
+        thread, _ = selected_session("codex", "", args[1])
+        now = time.time()
+        output = recent_status(thread, now, recent_turns(Path.home(), now))
+    elif args == ["live"]:
+        output = live_activity()
     elif args == ["activity"]:
         output = latest_session_activity()
     elif args[0] == "sessions" and len(args) > 1:
         output = session_headers(args[1:])
-    elif args[0] == "read" and len(args) == 4:
+    elif args[0] == "read" and len(args) in (4, 5):
         output = transcript(*args[1:])
     else:
         raise SystemExit(2)

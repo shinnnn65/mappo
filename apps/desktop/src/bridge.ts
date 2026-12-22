@@ -29,16 +29,26 @@ export interface Session {
   title: string
   agent: string
   branch?: string
+  variant?: string
   nativeID: string
   updated: string
   roots: string[]
 }
 
+export type RunStatus = 'running' | 'waitingApproval' | 'waitingInput' | 'completed' | 'failed' | 'interrupted'
+export interface RunEvent extends Pick<Session, 'agent' | 'variant' | 'nativeID' | 'roots'> {
+  turn?: string
+  status: RunStatus
+  time: number
+}
+
 export interface Transcript {
+  cursor: string
+  append: boolean
   summary: string
   limitations: string
   clipped: boolean
-  messages: { role: string; text: string }[]
+  messages: { role: string; text: string; images?: (string | null)[] }[]
 }
 
 export interface Entry {
@@ -46,9 +56,25 @@ export interface Entry {
   directory: boolean
 }
 
+export interface TurnEvent {
+  type: 'started' | 'message' | 'delta' | 'approval' | 'resolved'
+  turn: string
+  item: string
+  text: string
+  key: string
+  details: Record<string, unknown>
+}
+
 interface Operations {
+  canSend: boolean
+  sendTurn: {status:'completed' | 'failed' | 'interrupted' | 'busy'}
+  interruptTurn: null
+  approveTurn: null
   discover: Workspace[]
-  activity: Record<string, string>
+  activity: {activity: Record<string, string>; statuses: RunEvent[]}
+  hookStatus: boolean
+  configureHook: boolean
+  follow: Transcript | null
   choose: string[] | null
   library: { items: Workspace[]; prefs: Record<string, unknown> | null; location: string }
   save: Workspace[]
@@ -75,6 +101,8 @@ declare global {
       core: { invoke<T>(command: string, args: object): Promise<T> }
       event: {
         listen(name: 'workspace-change', cb: (event: { payload: [string, string[]] }) => void): Promise<() => void>
+        listen(name: 'codex-turn', cb: (event: { payload: {id:string;event:TurnEvent} }) => void): Promise<() => void>
+        listen(name: 'session-status', cb: (event: { payload: RunEvent }) => void): Promise<() => void>
         listen(name: 'menu-action', cb: (event: { payload: string }) => void): Promise<() => void>
       }
     }

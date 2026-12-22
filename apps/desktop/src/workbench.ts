@@ -1,5 +1,5 @@
 import { computed, reactive, ref, shallowRef, watch, watchEffect } from 'vue'
-import { nameOf, request, type Workspace, type Tree, type Change } from './bridge'
+import { nameOf, request, type Workspace, type Tree, type Change, type RunEvent, type RunStatus } from './bridge'
 
 export const tabs = ['变更', '会话', '概览', '文件']
 export const icons = ['branch', 'chat', 'grid', 'doc']
@@ -73,7 +73,8 @@ export async function refreshActivity() {
   loadingActivity = true
   try {
     const result = await request('activity')
-    activity.value = result
+    activity.value = result.activity
+    for (const event of result.statuses) updateRun(event, true)
   } catch {
     // Keep the last successful snapshot until the next refresh.
   } finally {
@@ -194,6 +195,64 @@ export const monitoring = ref(false)
 export const elapsed = ref(0)
 export const revision = ref(0)
 export const sessionVersion = ref(0)
+export const runLabels: Record<RunStatus, string> = {
+  running: '运行中', waitingApproval: '待审批', waitingInput: '待回答',
+  completed: '已完成', failed: '失败', interrupted: '已中断'
+}
+export const runs = reactive(new Map<string, RunEvent>())
+export const runKey = (item: Pick<RunEvent, 'agent' | 'variant' | 'nativeID'>) =>
+  [item.agent, item.variant || '', item.nativeID].join(':')
+export const isActive = (status?: RunStatus) =>
+  status === 'running' || status === 'waitingApproval' || status === 'waitingInput'
+export function updateRun(event: RunEvent, fromLog = false) {
+  if (!Object.hasOwn(runLabels, event.status) || !agents.includes(event.agent) ||
+      !Array.isArray(event.roots) || !event.roots.every(r => typeof r === 'string') ||
+      !Number.isFinite(event.time) || event.time > Date.now() + 5000) return
+  if (Date.now() - event.time > (isActive(event.status) ? 900000 : 120000)) return
+  const key = runKey(event)
+  const prior = runs.get(key)
+  if (prior && (prior.time > event.time ||
+      (prior.turn && event.turn && event.turn !== prior.turn && !isActive(event.status)) ||
+      (fromLog && prior.status.startsWith('waiting') && event.status === 'running'))) return
+  if (fromLog && prior?.time === event.time && prior.status === event.status) return
+  runs.set(key, event)
+  if (prior && isActive(prior.status) && !isActive(event.status)) toast(label(event.agent, false) + ' · ' + runLabels[event.status])
+}
+export function expireRuns(now: number) {
+  for (const [key, event] of runs) {
+    if (now - event.time > (isActive(event.status) ? 900000 : 120000)) runs.delete(key)
+  }
+}
+const knownTrees = reactive(new Map<string, string[]>())
+export const workspaceRuns = computed(() => {
+  const result = new Map<string, { count: number; waiting: boolean }>()
+  for (const run of runs.values()) {
+    if (!isActive(run.status)) continue
+    const owners = new Set<string>()
+    for (const path of run.roots) {
+      let best = -1
+      const matches = new Set<string>()
+      for (const item of workspaces.value) {
+        for (const root of [...item.roots, ...(knownTrees.get(item.id) || [])]) {
+          if (root.length < best || !contains(root, path)) continue
+          if (root.length > best) matches.clear()
+          best = root.length
+          matches.add(item.id)
+        }
+      }
+      for (const id of matches) owners.add(id)
+    }
+    for (const id of owners) {
+      const count = result.get(id) || {count: 0, waiting: false}
+      count.count++
+      count.waiting ||= run.status !== 'running'
+      result.set(id, count)
+    }
+  }
+  return result
+})
+export const sessionRunCount = computed(() =>
+  current.value ? workspaceRuns.value.get(current.value.id)?.count || 0 : 0)
 export const drafts = reactive(new Map<string, string>())
 const media = matchMedia('(prefers-color-scheme: dark)')
 const dark = ref(media.matches)
@@ -363,6 +422,7 @@ export async function refresh(manual = true, updateActivity = manual) {
       trees.value.map(t => t.root + t.repo + t.error).join('\0')
     const initial = !trees.value.length
     trees.value = data
+    if (watchChanged) knownTrees.set(current.value.id, data.filter(t => !t.error).map(t => t.root))
     if (watchChanged && data.some(t => t.linked)) void refreshActivity()
     elapsed.value = Math.round(performance.now() - start)
     if (initial) {
@@ -436,6 +496,15 @@ export async function discover() {
   }
 }
 export async function init() {
+  let refreshRuns = 0
+  await window.__TAURI__.event.listen('session-status', ({payload}) => {
+    updateRun(payload)
+    if (!refreshRuns) refreshRuns = window.setTimeout(() => {
+      refreshRuns = 0
+      void refreshActivity()
+    }, 800)
+  })
+  window.setInterval(() => expireRuns(Date.now()), 10000)
   await window.__TAURI__.event.listen('workspace-change', ({payload: [id, paths]}) => {
     if (!prefs.watchChanges || id !== current.value?.id) return
     if (!paths.length || changed.size+paths.length>250) rescan=true

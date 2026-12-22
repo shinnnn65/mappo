@@ -862,11 +862,16 @@ svg { display: block; flex: none; stroke: currentColor; fill: none; stroke-width
 .session-item.is-active .session-time,
 .session-item.is-active .session-sub { color: inherit; opacity: 0.76; }
 
+/* Shared agent identity and run state, used by session rows and the message feed */
+.agent-identity { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; }
+.agent-name { font-size: 11.5px; font-weight: 600; color: var(--muted); }
 .chat-scroll { flex: 1 1 auto; overflow-y: auto; }
 .chat-col { max-width: 740px; margin: 0 auto; padding: 24px 24px 16px; display: flex; flex-direction: column; gap: 18px; }
 .msg-user { align-self: flex-end; max-width: 76%; padding: 10px 14px; border-radius: 14px; background: var(--user-bubble); font-size: 13.5px; }
 .msg-ai { width: 100%; display: flex; flex-direction: column; gap: 9px; font-size: 13.5px; line-height: 1.6; }
-.msg-ai-label { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.feed-user-group { width: 100%; display: flex; flex-direction: column; align-items: flex-end; gap: 9px; }
+.msg-ai-label { margin-bottom: 2px; }
+.msg-ai-label .is-header .agent-name { font-size: 12px; }
 .md-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card-bg); }
 .md-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .md-table th, .md-table td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--line); }
@@ -1104,6 +1109,7 @@ dialog select { max-width: 200px; }
 .chat-col select { width: 100%; }
 .msg-ai, .msg-user { min-width: 0; font-size: inherit; }
 .draft-wrap { padding: 12px 0 18px; max-width: 100%; }
+.draft-col > .flex { min-height: var(--control-h); }
 .draft-box { margin: 8px 0 0; }
 .draft-box textarea { flex: 1; min-width: 0; border: 0; background: none; outline: none; padding: 4px 0; resize: vertical; min-height: 42px; max-height: 130px; }
 .draft-box:focus-within { border-color: var(--accent); }
@@ -1116,3 +1122,30 @@ dialog select { max-width: 200px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+.chat-images { display: flex; flex-wrap: wrap; gap: 8px; }
+.chat-images + .markdown { margin-top: 8px; }
+.chat-images button { min-width: 0; padding: 0; cursor: zoom-in; }
+.chat-images img { display: block; max-width: min(100%, 320px); max-height: 210px; border-radius: 8px; }
+.chat-images button:not(:only-child) img { max-width: min(100%, 166px); max-height: 132px; }
+.image-preview { padding: 0; width: fit-content; cursor: zoom-out; }
+.image-preview img { display: block; max-width: 92vw; max-height: 90vh; }
+.image-preview button { position: absolute; top: 12px; right: 12px; border-radius: 50%; background: #000b; color: white; width: 28px; height: 28px; font-size: 20px; }
+.image-preview::backdrop { background: #0009; }
+.run-label, .run-count { color: var(--accent); font-size: 11px; white-space: nowrap; }
+.run-count { font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.run-count::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.run-loading {
+  flex-shrink: 0; width: 12px; height: 12px; border-radius: 50%;
+  border: 1.5px solid var(--accent-soft); border-top-color: var(--accent);
+  animation: run-spin .8s linear infinite;
+}
+.session-item.is-active .run-loading { border-color: var(--selected-fg); border-top-color: var(--accent); opacity: .76; }
+@keyframes run-spin { to { transform: rotate(360deg); } }
+.run-count.waiting, .run-label[data-status^="waiting"] { color: var(--orange, #ca7910); }
+.run-label[data-status="failed"] { color: var(--red, #cf3535); }
+.run-label[data-status="completed"], .run-label[data-status="interrupted"] { color: var(--muted); }
+
+.turn-approval { padding: 12px; background: var(--accent-soft); border-radius: 10px; }
+.turn-approval pre { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.turn-busy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }

@@ -60,7 +60,8 @@ mappo/
 2. `library.rs` 用临时文件替换应用配置目录下的 `workspaces.json`。首次启动且文件缺失时，macOS 读取旧偏好文件并导入。界面偏好由 WebView 的本地存储维护。CLI 和 Web 的 `index.sqlite` 独立维护。
 3. `git.rs` 按 Git 公共目录分组，用至多三个并行任务读取状态。只对选中的变更取补丁。`files.rs` 用相对目录句柄访问文件。`watch.rs` 推送文件事件，普通写入刷新受影响工作树，Git 元数据变化触发重新发现。工作区代次与预览请求序号隔离过期结果。
 4. `prepare.mjs` 将发现桥与 `scripts/build_release.py` 生成的 zipapp 放进应用资源。源码基准直接用仓库的 `src/`，应用用同目录的 `mappo.pyz`。桌面端通过进程标准输出读取 JSON，无需启动 Web 服务。
-5. `launch.rs` 处理外部 GUI 和多目录工作区文件。工作区恢复、会话正文和目标选择的边界见[桌面规格](../specs/desktop.md)。构建及性能测量见[桌面开发](desktop.md)。
+5. `sessions.rs` 核对选中会话日志的文件身份与修改时间，变化时由 Python 解析新增消息和受限图片。用户在设置启用 `bridge/hooks.py` 后，事件通过本机 Unix 数据报进入桌面内存。实验性 Codex 接力由 `codex.rs` 经 App Server 恢复同一线程，校验目录、轮次并处理增量、审批及中断。
+6. `launch.rs` 处理外部 GUI 和多目录工作区文件。工作区恢复、会话正文和目标选择的边界见[桌面规格](../specs/desktop.md)。构建及性能测量见[桌面开发](desktop.md)。
 
 ## Web 资源双模式加载
 

@@ -2,7 +2,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { confirmAction, show, workspaceMenu, type Action } from './menu'
 import {
-  current, matchesWorkspace, renameWorkspace, workspaceName, defaultSpace, discovering, moveSpace, moveWorkspace, openWorkspace, prefs,
+  current, workspaceRuns, matchesWorkspace, renameWorkspace, workspaceName, defaultSpace, discovering, moveSpace, moveWorkspace, openWorkspace, prefs,
   removeSpace, saveSpace, setWorkspaceSort, visibleSpaces, visibleWorkspaces, workspaces, type Space
 } from './workbench'
 
@@ -159,7 +159,10 @@ watch(current, async item => {
             @dragend="dragEnd"
             @click="w.id!==current?.id && openWorkspace(w)">
             <span class="ws-item-left"><Icon :name="w.roots.length>1?'folderOpen':'folder'"/><span class="ws-item-name">{{ workspaceName(w) }}</span></span>
-            <span class="ws-count" :aria-label="w.roots.length+' 个目录'">{{ w.roots.length }}</span>
+            <span v-if="workspaceRuns.has(w.id)" class="run-count" :class="{waiting:workspaceRuns.get(w.id)?.waiting}"
+              :aria-label="workspaceRuns.get(w.id)?.count+' 条活跃会话'"
+              :title="workspaceRuns.get(w.id)?.waiting?'有会话等待处理':'运行中的会话'">{{workspaceRuns.get(w.id)?.count}}</span>
+            <span v-else class="ws-count" :aria-label="w.roots.length+' 个目录'">{{ w.roots.length }}</span>
           </button>
           <button class="icon-btn ws-more" :aria-label="workspaceName(w)+' 的更多操作'" title="更多操作"
             @click="workspaceMenu($event,w)"><Icon name="more"/></button>

@@ -2,10 +2,12 @@
 
 #[cfg(test)]
 mod bench;
+mod codex;
 mod files;
 mod git;
 mod launch;
 mod library;
+mod sessions;
 mod watch;
 
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,7 @@ use tauri::Manager;
 #[serde(default)]
 struct Input {
     op: String,
+    cursor: String,
     roots: Vec<PathBuf>,
     name: String,
     agent: String,
@@ -97,11 +100,13 @@ fn helper(app: &tauri::AppHandle, args: &[&str]) -> Result<Value, String> {
 
 fn workspace_activity(app: &tauri::AppHandle, catalog: &Catalog) -> Result<Value, String> {
     if !cfg!(target_os = "macos") {
-        return Ok(json!({}));
+        return Ok(json!({"activity": {}, "statuses": []}));
     }
+    let mut result = helper(app, &["live"])?;
     let times: HashMap<PathBuf, String> =
-        serde_json::from_value(helper(app, &["activity"])?).map_err(|_| "会话时间不可用")?;
-    Ok(activity_by_workspace(catalog, &times))
+        serde_json::from_value(result["activity"].take()).map_err(|_| "会话时间不可用")?;
+    result["activity"] = activity_by_workspace(catalog, &times);
+    Ok(result)
 }
 
 fn activity_by_workspace(catalog: &Catalog, times: &HashMap<PathBuf, String>) -> Value {
@@ -177,6 +182,10 @@ fn execute(app: tauri::AppHandle, input: Input) -> Result<Value, String> {
                 String::new(),
                 vec![]
             )?))
+        }
+        "canSend" => return Ok(json!(codex::available())),
+        "hookStatus" | "configureHook" => {
+            return app.state::<sessions::Monitor>().configure(&app, &input)
         }
         "activity" => return workspace_activity(&app, &catalog),
         "discover" => {
@@ -332,7 +341,7 @@ fn execute(app: tauri::AppHandle, input: Input) -> Result<Value, String> {
             workspace.lock().unwrap().sessions = result.as_array().ok_or("会话列表不可用")?.clone();
             Ok(result)
         }
-        "read" => {
+        "read" | "follow" | "sendTurn" | "interruptTurn" | "approveTurn" => {
             let session = workspace
                 .lock()
                 .unwrap()
@@ -341,15 +350,16 @@ fn execute(app: tauri::AppHandle, input: Input) -> Result<Value, String> {
                 .find(|s| s["id"] == input.id)
                 .cloned()
                 .ok_or("会话不可用")?;
-            helper(
-                &app,
-                &[
-                    "read",
-                    session["agent"].as_str().ok_or("缺少来源")?,
-                    session["variant"].as_str().unwrap_or_default(),
-                    session["nativeID"].as_str().ok_or("缺少会话标识")?,
-                ],
-            )
+            if matches!(
+                input.op.as_str(),
+                "sendTurn" | "interruptTurn" | "approveTurn"
+            ) {
+                return app
+                    .state::<codex::Turns>()
+                    .handle(&app, &input, &session, &paths);
+            }
+            app.state::<sessions::Monitor>()
+                .read(&app, &session, &input)
         }
         _ => Err("未知操作".into()),
     }
@@ -426,6 +436,15 @@ fn main() {
     builder
         .manage(Catalog::default())
         .manage(pool)
+        .manage(sessions::Monitor::default())
+        .manage(codex::Turns::default())
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            if sessions::listen(app.handle().clone()).is_err() {
+                eprintln!("会话状态监听不可用");
+            }
+            Ok(())
+        })
         .manage(watch::Monitor::default())
         .invoke_handler(tauri::generate_handler![desktop])
         .run(tauri::generate_context!())
