@@ -60,9 +60,52 @@ enum Agent: String, CaseIterable, Codable {
 }
 
 enum OpenTarget {
-    case paths([String])
+    case paths([String], workspaceFile: String? = nil, name: String? = nil)
     case thread(String)
     case application
+
+    private static func sanitizedWorkspaceName(_ raw: String?) -> String {
+        let base = (raw ?? "")
+            .components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters))
+            .joined(separator: "-")
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        let clipped = String(base.prefix(80))
+        return clipped.isEmpty ? "workspace" : clipped
+    }
+
+    private static func matchingWorkspaceFile(_ candidate: String?, for normalizedPaths: [String]) -> URL? {
+        guard let candidate, candidate.hasSuffix(".code-workspace") else { return nil }
+        let url = URL(fileURLWithPath: candidate)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: candidate, isDirectory: &isDir),
+              !isDir.boolValue,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: candidate),
+              attrs[.type] as? FileAttributeType == .typeRegular,
+              let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let folders = json["folders"] as? [[String: Any]] else {
+            return nil
+        }
+        let parent = url.deletingLastPathComponent()
+        var resolved: [String] = []
+        for folder in folders {
+            if let uriString = folder["uri"] as? String {
+                if let uri = URL(string: uriString), uri.isFileURL {
+                    resolved.append(localPath(uri.resolvingSymlinksInPath().path))
+                } else {
+                    return nil
+                }
+            } else if let relPath = folder["path"] as? String {
+                let target = relPath.hasPrefix("/")
+                    ? URL(fileURLWithPath: relPath)
+                    : parent.appendingPathComponent(relPath)
+                resolved.append(localPath(target.resolvingSymlinksInPath().path))
+            } else {
+                return nil
+            }
+        }
+        return resolved == normalizedPaths ? url : nil
+    }
 
     func urls() throws -> [URL] {
         switch self {
@@ -71,23 +114,28 @@ enum OpenTarget {
             guard UUID(uuidString: id) != nil,
                   let url = URL(string: "codex://threads/" + id) else { throw ReadError("会话标识不可用") }
             return [url]
-        case .paths(let paths):
+        case .paths(let paths, let workspaceFile, let name):
             guard !paths.isEmpty else { throw ReadError("没有可打开的路径") }
             for path in paths where !FileManager.default.fileExists(atPath: path) {
                 throw ReadError("路径已失联\n" + path)
             }
             if paths.count == 1 { return [URL(fileURLWithPath: paths[0])] }
+            let normalized = paths.map { localPath(URL(fileURLWithPath: $0).resolvingSymlinksInPath().path) }
+            if let existing = Self.matchingWorkspaceFile(workspaceFile, for: normalized) {
+                return [existing]
+            }
             let config = ["folders": paths.map { ["path": $0] }]
             let data = try JSONSerialization.data(withJSONObject: config, options: [.sortedKeys])
             let support = try FileManager.default.url(for: .applicationSupportDirectory,
                 in: .userDomainMask, appropriateFor: nil, create: true)
-            let folder = support.appendingPathComponent("Mappo/Workspaces", isDirectory: true)
+            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            let folder = support.appendingPathComponent("Mappo/Workspaces/\(digest.prefix(16))", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             // Reuse an identical file. Preserve edits made by an external editor.
-            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            let baseName = Self.sanitizedWorkspaceName(name)
             for suffix in 0..<100 {
-                let name = suffix == 0 ? digest : "\(digest)-\(suffix)"
-                let file = folder.appendingPathComponent(name + ".code-workspace")
+                let stem = suffix == 0 ? baseName : "\(baseName)-\(suffix)"
+                let file = folder.appendingPathComponent(stem + ".code-workspace")
                 if let attributes = try? FileManager.default.attributesOfItem(atPath: file.path) {
                     if attributes[.type] as? FileAttributeType == .typeRegular,
                        attributes[.size] as? Int == data.count, (try? Data(contentsOf: file)) == data {
@@ -130,6 +178,8 @@ struct LaunchMenu: View {
     let roots: [String]
     enum Scope: String { case workspace = "打开工作区", directory = "打开目录", file = "打开文件" }
     var scope: Scope = .workspace
+    var workspaceFile: String? = nil
+    var workspaceName: String? = nil
     var compact = false
     var showApps = true
 
@@ -149,7 +199,10 @@ struct LaunchMenu: View {
                         }
                     } else if scope != .file || agent != .codex {
                         Button {
-                            model.launch(agent, target: .paths(roots))
+                            let target: OpenTarget = scope == .workspace
+                                ? .paths(roots, workspaceFile: workspaceFile, name: workspaceName)
+                                : .paths(roots)
+                            model.launch(agent, target: target)
                         } label: {
                             Label { Text(agent.editorName) } icon: { agent.icon }
                         }

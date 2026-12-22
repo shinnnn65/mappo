@@ -134,6 +134,7 @@ extension WorkspaceModel {
 
 struct ChangeList: View {
     @ObservedObject var model: WorkspaceModel
+    @State private var pendingRemove: GitState?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -157,12 +158,10 @@ struct ChangeList: View {
                             Section {
                                 if !model.collapsed.contains(repo.id) {
                                     ForEach(repo.trees, id: \.root) { state in
-                                        if !state.changes.isEmpty || state.partial || state.error != nil {
+                                        let isCurrent = !model.isLinked(state.root)
+                                        if isCurrent || !state.changes.isEmpty || state.partial || state.error != nil {
                                             tree(state)
                                         }
-                                    }
-                                    if repo.count == 0 && !repo.incomplete {
-                                        Text("工作区干净").foregroundStyle(.secondary).padding(.leading, 24)
                                     }
                                 }
                             } header: { repositoryHeader(repo) }
@@ -181,6 +180,25 @@ struct ChangeList: View {
                 }
             }
         }
+        .alert(
+            "移除失联工作树记录",
+            isPresented: Binding(
+                get: { pendingRemove != nil },
+                set: { if !$0 { pendingRemove = nil } }
+            )
+        ) {
+            Button("取消", role: .cancel) { pendingRemove = nil }
+            Button("移除", role: .destructive) {
+                if let target = pendingRemove {
+                    model.removeMissingWorktree(target)
+                }
+                pendingRemove = nil
+            }
+        } message: {
+            if let target = pendingRemove {
+                Text("将从 Git 仓库中清理已不存在的工作树登记记录（不会删除磁盘文件）：\n\(target.root)")
+            }
+        }
     }
 
     private func repositoryHeader(_ repo: Repository) -> some View {
@@ -196,12 +214,11 @@ struct ChangeList: View {
                             .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
                     }
                     Spacer(minLength: 0)
-                    if folded || repo.members[0].changes.isEmpty {
+                    if folded {
                         BranchLabel(state: repo.members[0], compact: true)
                     }
                 }.contentShape(Rectangle())
             }.help(repo.members[0].root)
-            TreeMenu(model: model, repo: repo)
         }.frame(height: 36).padding(.horizontal, 4)
             .background(Palette.rail)
             .overlay(alignment: .top) { Divider() }
@@ -214,38 +231,92 @@ struct ChangeList: View {
 
     @ViewBuilder
     private func tree(_ state: GitState) -> some View {
-        let folded = model.collapsed.contains(state.root)
-        Button { model.toggle(state.root) } label: {
+        if state.missingWorktree {
             HStack(spacing: 6) {
-                chevron(folded)
-                if state.error == nil { BranchLabel(state: state, linked: model.isLinked(state.root)) }
-                else { Text(model.displayName(state.root)).lineLimit(1) }
+                Color.clear.frame(width: 12, height: 1)
+                HStack(spacing: 5) {
+                    Text("工作树")
+                        .font(.caption)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                    Image(systemName: "point.3.connected.trianglepath.dotted")
+                    Text(model.displayName(state.root))
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .foregroundStyle(.orange)
+                Spacer(minLength: 4)
+                Text("已失联")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                Button {
+                    pendingRemove = state
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help("移除失联工作树记录")
+                .accessibilityLabel("移除失联工作树记录")
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 8)
+            .frame(height: 29)
+            .help(state.root)
+            .contextMenu {
+                Button("移除失联工作树记录", role: .destructive) { pendingRemove = state }
+                Button("复制工作树路径") { copyText(state.root) }
+            }
+        } else if state.changes.isEmpty && state.error == nil && !state.partial {
+            HStack(spacing: 6) {
+                Color.clear.frame(width: 12, height: 1)
+                BranchLabel(state: state, linked: model.isLinked(state.root))
                 Spacer(minLength: 0)
-                Text("\(state.changes.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            }.padding(.leading, 12).padding(.trailing, 10).frame(height: 29).contentShape(Rectangle())
-        }.help(state.root)
-        if state.partial || state.error != nil {
-            HStack {
-                Text(state.label).foregroundStyle(.orange)
-                Button("重试") { model.refreshAll() }.buttonStyle(.link)
-            }.font(.caption).padding(.leading, 28)
-        }
-        if !folded {
-            ForEach(ChangeGroup.allCases, id: \.self) { group in
-                let files = state.changes.filter { $0.group == group }
-                if !files.isEmpty {
-                    let key = state.root + "\0" + group.rawValue
-                    Button { model.toggle(key) } label: {
-                        HStack(spacing: 6) {
-                            chevron(model.collapsed.contains(key))
-                            Text("\(group.rawValue)  \(files.count)")
-                        }.font(.caption).foregroundStyle(.secondary).frame(height: 24).padding(.leading, 24)
-                    }
-                    if !model.collapsed.contains(key) {
-                        ForEach(files, id: \.self) { change in
-                            ChangeRow(change: change, selected: model.selection == .change(change)) {
-                                model.select(change)
-                            }.id(change)
+                Text("0").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
+            .frame(height: 29)
+            .help(state.root)
+        } else {
+            let folded = model.collapsed.contains(state.root)
+            Button { model.toggle(state.root) } label: {
+                HStack(spacing: 6) {
+                    chevron(folded)
+                    if state.error == nil { BranchLabel(state: state, linked: model.isLinked(state.root)) }
+                    else { Text(model.displayName(state.root)).lineLimit(1) }
+                    Spacer(minLength: 0)
+                    Text("\(state.changes.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }.padding(.leading, 12).padding(.trailing, 10).frame(height: 29).contentShape(Rectangle())
+            }.help(state.root)
+            if state.partial || state.error != nil {
+                HStack {
+                    Text(state.label).foregroundStyle(.orange)
+                    Button("重试") { model.refreshAll() }.buttonStyle(.link)
+                }.font(.caption).padding(.leading, 28)
+            }
+            if !folded {
+                ForEach(ChangeGroup.allCases, id: \.self) { group in
+                    let files = state.changes.filter { $0.group == group }
+                    if !files.isEmpty {
+                        let key = state.root + "\0" + group.rawValue
+                        Button { model.toggle(key) } label: {
+                            HStack(spacing: 6) {
+                                chevron(model.collapsed.contains(key))
+                                Text("\(group.rawValue)  \(files.count)")
+                            }.font(.caption).foregroundStyle(.secondary).frame(height: 24).padding(.leading, 24)
+                        }
+                        if !model.collapsed.contains(key) {
+                            ForEach(files, id: \.self) { change in
+                                ChangeRow(change: change, selected: model.selection == .change(change)) {
+                                    model.select(change)
+                                }.id(change)
+                            }
                         }
                     }
                 }

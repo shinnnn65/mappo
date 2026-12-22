@@ -353,7 +353,14 @@ struct Browser: View {
                                     .accessibilityLabel("选择目录并用 Codex 打开")
                                 } else {
                                     Button {
-                                        model.launch(agent, target: .paths(current.roots))
+                                        model.launch(
+                                            agent,
+                                            target: .paths(
+                                                current.roots,
+                                                workspaceFile: current.workspaceFile,
+                                                name: current.name
+                                            )
+                                        )
                                     } label: {
                                         agent.icon
                                             .frame(width: 28, height: 28)
@@ -366,9 +373,20 @@ struct Browser: View {
                             }
                         }
                         Divider().frame(height: 16).padding(.horizontal, 2)
-                        LaunchMenu(model: model, roots: current.roots, showApps: false)
+                        LaunchMenu(
+                            model: model,
+                            roots: current.roots,
+                            workspaceFile: current.workspaceFile,
+                            workspaceName: current.name,
+                            showApps: false
+                        )
                     }.fixedSize()
-                    LaunchMenu(model: model, roots: current.roots)
+                    LaunchMenu(
+                        model: model,
+                        roots: current.roots,
+                        workspaceFile: current.workspaceFile,
+                        workspaceName: current.name
+                    )
                 }
                 Button {
                     model.refreshAll()

@@ -11,10 +11,18 @@ from mappo.core.models import activity_time, root_path, update_activity
 from mappo.providers.registry import SUPPORT
 
 
+def _is_mappo_generated_workspace(home, path):
+    generated = Path(os.path.realpath(home / SUPPORT / "Mappo" / "Workspaces"))
+    candidate = Path(os.path.realpath(path))
+    return generated in candidate.parents
+
+
 def workspace(inv, agent, uri, config, source, base, native_id=None, kind="native"):
     root = root_path(uri)
     roots = [root]
     if config:
+        if _is_mappo_generated_workspace(inv.home, root):
+            return
         roots = []
         path = Path(root)
         with inv.source(agent, root):

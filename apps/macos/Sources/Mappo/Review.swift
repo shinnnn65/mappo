@@ -9,12 +9,48 @@ struct Overview: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 HStack {
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text("工作区概览").font(.title.bold())
                         HStack {
                             Text("\(workspace.roots.count) 个目录 · \(model.groups.count) 个仓库")
                             Button("\(model.count) 项变更") { model.switchTo(.changes) }.buttonStyle(.link)
                         }.foregroundStyle(.secondary)
+                        if !workspace.sources.isEmpty || workspace.workspaceFile != nil {
+                            HStack(spacing: 6) {
+                                Text("来源")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                ForEach(workspace.sources, id: \.self) { source in
+                                    Text(source)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Color.primary.opacity(0.06), in: Capsule())
+                                }
+                                if let file = workspace.workspaceFile {
+                                    Button {
+                                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file)])
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "doc")
+                                                .font(.system(size: 10))
+                                            Text((file as NSString).lastPathComponent)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                        }
+                                        .font(.caption)
+                                        .foregroundStyle(Palette.accent)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Palette.accent.opacity(0.10), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(file)
+                                }
+                            }
+                            .padding(.top, 2)
+                        }
                     }
                     Spacer()
                     Picker("范围", selection: $filtered) {

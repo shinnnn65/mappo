@@ -380,6 +380,26 @@ class InventoryTest(unittest.TestCase):
         project = next(p for p in snapshot["projects"] if p["path"] == str(self.repo))
         self.assertIn("acme-ext", project["agents"])
 
+    def test_ignores_mappo_generated_workspaces(self):
+        generated = self.home / SUPPORT / "Mappo/Workspaces/abcd1234/sample.code-workspace"
+        self.write(generated, json.dumps({"folders": [{"path": str(self.repo)}]}))
+        real_ws = self.home / "real-sample.code-workspace"
+        self.write(real_ws, json.dumps({"folders": [{"path": str(self.repo)}]}))
+
+        self.write(
+            self.home / SUPPORT / "Cursor/User/workspaceStorage/gen-ws/workspace.json",
+            json.dumps({"workspace": generated.as_uri()}),
+        )
+        self.write(
+            self.home / SUPPORT / "Cursor/User/workspaceStorage/real-ws/workspace.json",
+            json.dumps({"workspace": real_ws.as_uri()}),
+        )
+
+        snapshot = scan(self.home)
+        names = [w["name"] for w in snapshot["workspaces"]]
+        self.assertNotIn("sample", names)
+        self.assertIn("real-sample", names)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -115,6 +115,7 @@ struct Workspace: Identifiable, Codable, Equatable {
     var name: String
     var roots: [String]
     let sources: [String]
+    var workspaceFile: String? = nil
 
     static func helper<T: Decodable>(_ operation: Operation, _ args: [String]) throws -> T {
         let script = Bundle.main.url(forResource: "discover", withExtension: "py")

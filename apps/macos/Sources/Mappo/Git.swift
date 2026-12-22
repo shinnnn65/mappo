@@ -132,6 +132,18 @@ enum Git {
         }
     }
 
+    static func removeMissingWorktree(_ operation: Operation, repoRoot: String, missingPath: String) throws {
+        var info = stat()
+        guard lstat(missingPath, &info) != 0, errno == ENOENT else {
+            throw ReadError("工作树目录仍存在，未执行移除")
+        }
+        _ = try operation.runTool(
+            "/usr/bin/git",
+            ["--no-pager", "-C", repoRoot, "worktree", "remove", "--", missingPath],
+            limit: 64 * 1024
+        )
+    }
+
     static func status(_ operation: Operation, path: String, discoverTrees: Bool = false,
                        expectedCommonDir: String? = nil) -> GitState {
         let start = uptime()

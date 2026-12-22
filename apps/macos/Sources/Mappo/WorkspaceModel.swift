@@ -573,6 +573,27 @@ final class WorkspaceModel: ObservableObject {
         else { browse(state.root) }
     }
 
+    func removeMissingWorktree(_ state: GitState) {
+        guard state.missingWorktree,
+              let repoRoot = repository(for: state)?.members.first(where: { $0.error == nil })?.root else {
+            launchError = "未找到可用的主仓库目录，无法移除失联工作树记录"
+            return
+        }
+        let target = state.root
+        let version = workspaceVersion
+        statusQueue.submit({ operation in
+            try Git.removeMissingWorktree(operation, repoRoot: repoRoot, missingPath: target)
+        }) { [weak self] result in
+            guard let self, version == self.workspaceVersion else { return }
+            switch result {
+            case .success:
+                self.refreshAll()
+            case .failure(let error):
+                self.launchError = error.localizedDescription
+            }
+        }
+    }
+
     func filterSessions(_ root: String?) {
         remember()
         sessionRoot = root

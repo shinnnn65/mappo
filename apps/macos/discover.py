@@ -1,6 +1,7 @@
 """Local native app bridge. Only a selected session requests message content."""
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -9,11 +10,75 @@ archive = resources / "mappo.pyz"
 sys.path.insert(0, str(archive if archive.exists() else resources.parents[1] / "src"))
 
 from mappo.core.engine import discover
-from mappo.core.models import stable_id
+from mappo.core.models import root_path, stable_id
 from mappo.sessions.handoff import list_sessions
 from mappo.sessions.providers import PROVIDERS
 
 AGENTS = ("cursor", "codex", "antigravity")
+_GENERATED_DIR = Path(
+    os.path.realpath(Path.home() / "Library/Application Support/Mappo/Workspaces")
+)
+
+
+def _is_mappo_generated_workspace(resource):
+    if not resource:
+        return False
+    try:
+        resolved = Path(root_path(resource))
+    except (ValueError, OSError):
+        return False
+    return _GENERATED_DIR in resolved.parents
+
+
+def _local_workspace_file(resource):
+    if not resource:
+        return None
+    try:
+        resolved = Path(root_path(resource))
+    except (ValueError, OSError):
+        return None
+    if resolved.suffix == ".code-workspace" and resolved.is_file() and _GENERATED_DIR not in resolved.parents:
+        return str(resolved)
+    return None
+
+
+def _describe_source(row, names):
+    agent = row["agent"]
+    label = names.get(agent, agent)
+    sources = row.get("sources") or []
+    resource = row.get("resource") or ""
+    roots = row.get("roots") or []
+    is_workspace = (
+        len(roots) > 1
+        or resource.endswith(".code-workspace")
+        or resource.endswith("/workspace.json")
+    )
+    is_remote = resource.startswith("vscode-remote://")
+    has_source = lambda marker: any(marker in s for s in sources)
+
+    if agent == "codex":
+        if row.get("native_type") == "chatgpt_project":
+            return "Codex / ChatGPT 项目"
+        if has_source("#saved-workspace-roots"):
+            return "Codex 已保存目录"
+        return "Codex 项目"
+    if agent == "antigravity":
+        if has_source("#projectResources"):
+            return "Antigravity 项目"
+        if is_workspace:
+            return "Antigravity IDE 工作区"
+        return "Antigravity IDE 文件夹"
+    if agent in ("cursor", "codebuddy", "vscode", "trae"):
+        if is_workspace:
+            return f"{label} 工作区"
+        if is_remote:
+            return f"{label} 远程文件夹"
+        return f"{label} 文件夹"
+    if agent == "claude":
+        return "Claude 项目"
+    if agent in ("workbuddy", "dsh"):
+        return f"{label} 工作区"
+    return label
 
 
 def session_headers(paths):
@@ -57,21 +122,41 @@ def workspaces():
     for row in inventory.records.values():
         if row["kind"] != "native" or row.get("managed_roots"):
             continue
+        resource = row.get("resource") or ""
+        if _is_mappo_generated_workspace(resource):
+            continue
         roots = tuple(row["roots"])
         if not roots or not all(root.startswith("/") for root in roots):
             continue
-        workspace = result.setdefault(roots, {
-            "id": stable_id("roots", roots),
-            "name": row["name"] or Path(roots[0]).name or "/",
-            "roots": roots,
-            "sources": [],
-            "activity": "",
-        })
-        source = names.get(row["agent"], row["agent"])
+        ws_file = _local_workspace_file(resource)
+        name = row["name"] or Path(roots[0]).name or "/"
+        workspace = result.get(roots)
+        if workspace is None:
+            workspace = {
+                "id": stable_id("roots", roots),
+                "name": name,
+                "roots": roots,
+                "sources": [],
+                "activity": "",
+                "workspaceFile": ws_file,
+                "_named_from_file": bool(ws_file and row["name"]),
+            }
+            result[roots] = workspace
+        elif ws_file:
+            if not workspace["workspaceFile"]:
+                workspace["workspaceFile"] = ws_file
+            if row["name"] and not workspace["_named_from_file"]:
+                workspace["name"] = row["name"]
+                workspace["_named_from_file"] = True
+        source = _describe_source(row, names)
         if source not in workspace["sources"]:
             workspace["sources"].append(source)
         workspace["activity"] = max(workspace["activity"], row["last_activity"] or "")
-    return sorted(result.values(), key=lambda item: (
+    items = []
+    for item in result.values():
+        item.pop("_named_from_file", None)
+        items.append(item)
+    return sorted(items, key=lambda item: (
         len(item["roots"]) > 1, item["activity"], len(item["roots"])
     ), reverse=True)
 
