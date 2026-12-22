@@ -123,6 +123,7 @@ pub fn update(app: &tauri::AppHandle, catalog: &Catalog, input: Input) -> Result
                 name: name.to_owned(),
                 roots,
                 sources: vec!["已保存".into()],
+                activity: None,
                 workspace_file: None,
             },
         );

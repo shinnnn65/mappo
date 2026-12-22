@@ -659,6 +659,16 @@ class SessionsTest(unittest.TestCase):
             SUPPORT / "Cursor/User/workspaceStorage/example/workspace.json",
             json.dumps({"workspace": workspace.as_uri()}),
         )
+        recent = self.home / "Code" / "notes"
+        recent.mkdir()
+        self.write(
+            SUPPORT / "Cursor/User/workspaceStorage/recent/workspace.json",
+            json.dumps({"folder": recent.as_uri()}),
+        )
+        self.write(
+            SUPPORT / "Cursor/User/History/recent/entries.json",
+            json.dumps({"resource": (recent / "notes.md").as_uri(), "entries": [{"timestamp": 1795780000000}]}),
+        )
         root = Path(__file__).resolve().parents[1]
         source = root / "apps/desktop/bridge/discover.py"
         bundle = self.home / "bundle"
@@ -680,7 +690,10 @@ class SessionsTest(unittest.TestCase):
             with self.subTest(script=script):
                 items = invoke(script)
                 item = next(row for row in items if row["roots"] == roots)
+                single = next(row for row in items if row["roots"] == [str(recent)])
+                self.assertLess(items.index(single), items.index(item))
                 self.assertEqual(item["workspaceFile"], str(workspace))
+                self.assertEqual(invoke(script, "activity"), {str(self.repo): activity_time(1795765000000)})
                 headers = invoke(script, "sessions", *roots)
                 self.assertEqual(len(headers), 1)
                 header = headers[0]
@@ -689,6 +702,34 @@ class SessionsTest(unittest.TestCase):
                 self.assertEqual(invoke(script, "sessions", str(other)), [])
                 detail = invoke(script, "read", header["agent"], header["variant"], header["nativeID"])
                 self.assertTrue(detail["messages"])
+
+    def test_desktop_activity_tracks_new_cursor_session_and_repository(self):
+        self._seed_cursor()
+        self._seed_codex()
+        source = Path(__file__).resolve().parents[1] / "apps/desktop/bridge/discover.py"
+        base = SUPPORT / EDITORS["cursor"] / "User"
+        other = self.home / "Code" / "docs"
+        workspace = self.write("demo.code-workspace", json.dumps({
+            "folders": [{"path": str(self.repo)}, {"path": str(other)}]
+        }))
+        self.write(base / "workspaceStorage/ws-cursor-01/workspace.json",
+                   json.dumps({"workspace": workspace.as_uri()}))
+
+        def activity():
+            return json.loads(subprocess.check_output(
+                [sys.executable, "-IB", source, "activity"], cwd=self.home,
+                env=dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home))
+            ))
+
+        self.assertEqual(activity(), {str(self.repo): activity_time(1795765000000)})
+        with closing(sqlite3.connect(self.home / base / "globalStorage/state.vscdb")) as conn, conn:
+            conn.execute("INSERT INTO composerHeaders VALUES (?,?,?,?,?,?,?)", (
+                "new", "ws-cursor-01", 1795770000000, None, 0, 0,
+                json.dumps({"trackedGitRepos": [{"repoPath": str(other)}]}),
+            ))
+        self.assertEqual(activity(), {
+            str(self.repo): activity_time(1795765000000), str(other): activity_time(1795770000000)
+        })
 
     def test_cli_sessions_and_handoff_e2e(self):
         self._seed_codex()

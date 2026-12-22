@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { request, nameOf, type Session, type Transcript } from './bridge'
-import { agents, label, current, prefs, roots, rootLabel, drafts, copy, launch, contains, where, go, treeAt, inspect, browse, sessionVersion } from './workbench'
+import { agents, label, current, prefs, roots, rootLabel, drafts, copy, launch, contains, where, go, treeAt, inspect, browse, sessionVersion, currentActivity } from './workbench'
 import { show } from './menu'
 import { usePreview } from './usePreview'
 import Markdown from './Markdown'
+import FilterPopover from './FilterPopover.vue'
 import AgentIcon from './AgentIcon.vue'
 
 const query = ref('')
 const agent = ref('')
-const filters = ref(false)
 const limit = ref(100)
 const scroll = ref<HTMLElement>()
 const width = ref<number>()
@@ -40,10 +40,12 @@ const draft = computed({
   set: text => drafts.set(draftKey.value,text)
 })
 function reload() {
-  return list(() => request('sessions',current.value!.id))
+  // The first row is selected implicitly until the user opens a session.
+  if (!where.session && selected.value) where.session = selected.value.id
+  return list(() => request('sessions', current.value!.id), true)
 }
 const scope = computed(() => roots.value.join('\0'))
-watch([scope,sessionVersion],reload,{immediate:true})
+watch([scope, sessionVersion, currentActivity], reload, { immediate: true })
 watch(filtered, () => {
   limit.value = Math.max(100,filtered.value.findIndex(s=>s.id===where.session)+1)
 })
@@ -51,7 +53,7 @@ function read() {
   const id = selected.value?.id
   return load(id ? () => request('read',current.value!.id,{id}) : undefined)
 }
-watch(selected, read, {immediate:true})
+watch([() => selected.value?.id, sessionVersion], read, {immediate:true})
 const observer = new ResizeObserver(([entry]) => width.value = entry.contentRect.width)
 watch([content,scroll], async () => {
   await nextTick()
@@ -61,18 +63,12 @@ watch([content,scroll], async () => {
     scroll.value.scrollTop=scroll.value.scrollHeight
   }
 })
-function outside(event:Event) {
-  if (!(event.target as HTMLElement).closest('.filter-row')) filters.value=false
-}
-onMounted(() => window.addEventListener('pointerdown',outside))
 onUnmounted(() => {
   observer.disconnect()
-  window.removeEventListener('pointerdown',outside)
 })
 function compose() {
   newRoot.value=where.filter || where.root
   destination.value=prefs.defaultAgent
-  filters.value=false
   go({session:'new'})
 }
 function open() {
@@ -102,22 +98,29 @@ function shortDate(updated:string) {
   <div class="mid-pane">
     <div class="filter-row">
       <div class="search-box"><Icon name="search"/><input type="search" placeholder="搜索会话" v-model="query"></div>
-      <button class="icon-btn" :class="{'is-active':agent||where.filter}" aria-label="筛选会话" @click="filters=!filters"><Icon name="filter"/></button>
+      <FilterPopover label="筛选会话" :active="!!(agent || where.filter)" @clear="agent='';go({filter:''})">
+        <div role="group" aria-label="筛选应用">
+          <small>应用</small>
+          <div class="filter-agents">
+            <button class="agent-filter-btn" :aria-pressed="!agent" title="全部应用" @click="agent=''">全部</button>
+            <button v-for="a in agents" :key="a" class="agent-filter-btn"
+              :aria-pressed="agent===a" :aria-label="label(a,false)" :title="label(a,false)" @click="agent=agent===a?'':a">
+              <AgentIcon :agent="a" :size="18" />
+            </button>
+          </div>
+        </div>
+        <label><small>目录或工作树</small>
+          <select class="filter-select" :value="where.filter" :title="where.filter || '全部目录'" aria-label="筛选目录" @change="go({filter:($event.target as HTMLSelectElement).value})">
+            <option value="">全部目录</option>
+            <option v-for="r in roots" :key="r" :value="r" :title="r">{{rootLabel(r)}}</option>
+          </select>
+        </label>
+      </FilterPopover>
       <button class="icon-btn" aria-label="新会话" title="新会话" @click="compose"><Icon name="compose"/></button>
-      <div v-if="filters" class="filter-pop" @keydown.esc="filters=false">
-        <div class="pop-title">应用</div>
-        <div class="pop-pills"><button v-for="a in ['',...agents]" :key="a" class="pop-pill" :class="{'is-active':agent===a}" @click="agent=a">{{a?label(a,false):'全部'}}</button></div>
-        <div class="pop-title">目录与工作树</div>
-        <select :value="where.filter" :title="where.filter || '全部目录'" aria-label="筛选目录" @change="go({filter:($event.target as HTMLSelectElement).value})">
-          <option value="">全部目录</option>
-          <option v-for="r in roots" :key="r" :value="r" :title="r">{{rootLabel(r)}}</option>
-        </select>
-        <button class="link-btn" @click="agent='';go({filter:''});filters=false">清除筛选</button>
-      </div>
     </div>
     <div v-if="agent || where.filter" class="active-chips">
-      <button class="chip" v-if="agent" @click="agent=''">{{label(agent,false)}}<Icon name="xmark"/></button>
-      <button class="chip" v-if="where.filter" @click="go({filter:''})">{{nameOf(where.filter)}}<Icon name="xmark"/></button>
+      <button class="chip" v-if="agent" :title="'移除 '+label(agent,false)+' 筛选'" @click="agent=''"><AgentIcon :agent="agent" :size="13" />{{label(agent,false)}}<Icon name="xmark"/></button>
+      <button class="chip" v-if="where.filter" :title="where.filter" @click="go({filter:''})">{{rootLabel(where.filter)}}<Icon name="xmark"/></button>
     </div>
     <div class="mid-body">
       <button v-for="item in filtered.slice(0,limit)" :key="item.id" class="session-item"

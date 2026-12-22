@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { request, type Workspace } from './bridge'
-import { settings, saved, detected, current, workspaces, openWorkspace, prefs, defaults, choose, edit, discover, discovering,
+import { settings, saved, detected, workspaceName, current, workspaces, openWorkspace, revealWorkspace, prefs, defaults, choose, edit, discover, discovering,
   agents, label, tabs, toast, configPath } from './workbench'
 import { confirmAction } from './menu'
 const query = ref('')
@@ -25,8 +25,10 @@ const groups = computed(() => [
 ].map(g => ({...g,items:g.items.filter(s=>s.join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))})).filter(g=>g.items.length))
 const section = computed(() => sections.find(s=>s[0]===settings.value)!)
 function forget(w:Workspace) {
-  confirmAction('移除工作区？','仅从已保存列表中移除「'+w.name+'」，保留本地目录和文件。',async () => {
+  confirmAction('移除工作区？','仅从已保存列表中移除「'+workspaceName(w)+'」，保留本地目录和文件。',async () => {
     saved.value=await request('forget','',{id:w.id})
+    delete prefs.workspaceNames[w.id]
+    for (const space of prefs.spaces) space.members = space.members.filter(id => id !== w.id)
     if (current.value?.id===w.id) openWorkspace(workspaces.value[0])
     toast('已移除工作区')
   })
@@ -91,8 +93,8 @@ function reset() {
           </div>
           <div class="settings-card">
             <div v-for="w in saved" :key="w.id" class="settings-row">
-              <div class="grow truncate"><strong>{{w.name}}</strong><span :title="w.roots.join(', ')">{{w.roots.length}} 个目录 · {{w.roots[0]}}</span></div>
-              <button class="link-btn" @click="settings='';openWorkspace(w)">打开</button>
+              <div class="grow truncate"><strong>{{workspaceName(w)}}</strong><span :title="w.roots.join(', ')">{{w.roots.length}} 个目录 · {{w.roots[0]}}</span></div>
+              <button class="link-btn" @click="settings='';revealWorkspace(w)">打开</button>
               <button @click="edit(w)">编辑</button><button class="danger" @click="forget(w)">移除</button>
             </div>
             <div v-if="!saved.length" class="settings-row">还没有手动保存的工作区</div>

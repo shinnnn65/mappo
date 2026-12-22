@@ -39,6 +39,8 @@ struct Workspace {
     name: String,
     roots: Vec<PathBuf>,
     sources: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    activity: Option<String>,
     #[serde(rename = "workspaceFile")]
     workspace_file: Option<PathBuf>,
 }
@@ -93,6 +95,42 @@ fn helper(app: &tauri::AppHandle, args: &[&str]) -> Result<Value, String> {
     serde_json::from_slice(&data).map_err(|_| "无法解析本地扫描结果".into())
 }
 
+fn workspace_activity(app: &tauri::AppHandle, catalog: &Catalog) -> Result<Value, String> {
+    if !cfg!(target_os = "macos") {
+        return Ok(json!({}));
+    }
+    let times: HashMap<PathBuf, String> =
+        serde_json::from_value(helper(app, &["activity"])?).map_err(|_| "会话时间不可用")?;
+    Ok(activity_by_workspace(catalog, &times))
+}
+
+fn activity_by_workspace(catalog: &Catalog, times: &HashMap<PathBuf, String>) -> Value {
+    let mut owners: HashMap<PathBuf, Vec<String>> = HashMap::new();
+    for (id, workspace) in catalog.workspaces.lock().unwrap().iter() {
+        let snapshot = workspace.lock().unwrap();
+        let trees = snapshot.trees.iter().filter(|tree| tree.error.is_empty());
+        for path in snapshot
+            .item
+            .roots
+            .iter()
+            .chain(trees.map(|tree| &tree.root))
+        {
+            owners.entry(path.clone()).or_default().push(id.clone());
+        }
+    }
+    // Only expose timestamps for known workspaces, matching the closest registered root.
+    let mut latest: HashMap<&str, &str> = HashMap::new();
+    for (path, stamp) in times {
+        if let Some(ids) = path.ancestors().find_map(|root| owners.get(root)) {
+            for id in ids {
+                let entry = latest.entry(id).or_default();
+                *entry = (*entry).max(stamp.as_str());
+            }
+        }
+    }
+    json!(latest)
+}
+
 fn execute(app: tauri::AppHandle, input: Input) -> Result<Value, String> {
     let catalog = app.state::<Catalog>();
     match input.op.as_str() {
@@ -140,6 +178,7 @@ fn execute(app: tauri::AppHandle, input: Input) -> Result<Value, String> {
                 vec![]
             )?))
         }
+        "activity" => return workspace_activity(&app, &catalog),
         "discover" => {
             if !cfg!(target_os = "macos") {
                 return Ok(json!([]));
@@ -391,4 +430,36 @@ fn main() {
         .invoke_handler(tauri::generate_handler![desktop])
         .run(tauri::generate_context!())
         .expect("Mappo 启动失败");
+}
+
+#[cfg(test)]
+#[test]
+fn session_activity_uses_nearest_root_and_shared_members() {
+    let catalog = Catalog::default();
+    for (id, roots) in [
+        ("parent", vec!["/demo"]),
+        ("multi", vec!["/demo/ui", "/demo/api"]),
+        ("single", vec!["/demo/ui"]),
+    ] {
+        catalog.register(&Workspace {
+            id: id.into(),
+            name: id.into(),
+            roots: roots.into_iter().map(PathBuf::from).collect(),
+            sources: vec![],
+            activity: None,
+            workspace_file: None,
+        });
+    }
+    let times = HashMap::from([
+        (PathBuf::from("/demo/ui/src"), "2026-01-02".into()),
+        (PathBuf::from("/demo/api"), "2026-01-03".into()),
+        (PathBuf::from("/demo/ui2"), "2026-01-01".into()),
+        (PathBuf::from("/elsewhere"), "2026-01-04".into()),
+    ]);
+    assert_eq!(
+        activity_by_workspace(&catalog, &times),
+        json!({
+            "parent":"2026-01-01", "multi":"2026-01-03", "single":"2026-01-02"
+        })
+    );
 }

@@ -7,19 +7,181 @@ export const agents = ['cursor', 'codex', 'antigravity']
 export function label(agent: string, editor = true) {
   return agent === 'antigravity' && editor ? 'Antigravity IDE' : agent[0].toUpperCase() + agent.slice(1)
 }
+type SortMode = 'activity' | 'manual'
+export interface Space {
+  id: string
+  name: string
+  members: string[]
+  sort?: SortMode
+}
+export const defaultSpace = 'default'
 export const defaults = {
   appearance: '系统', defaultAgent: 'cursor', defaultBrowserMode: '变更',
-  restoreLastWorkspace: true, watchChanges: true, chatFontSize: 14
+  restoreLastWorkspace: true, watchChanges: true, chatFontSize: 14,
+  workspaceSort: 'activity' as SortMode,
+  workspaceOrder: [] as string[]
 }
-export const prefs = reactive({ ...defaults, lastWorkspace: '' })
+export const prefs = reactive({
+  ...defaults, lastWorkspace: '',
+  workspaceNames: {} as Record<string, string>,
+  spaces: [{ id: defaultSpace, name: '工作区', members: [] }] as Space[]
+})
 export const saved = shallowRef<Workspace[]>([])
 export const detected = shallowRef<Workspace[]>([])
 export const workspaces = computed(() => [...saved.value, ...detected.value])
 export const current = shallowRef<Workspace>()
 export const editing = ref<Workspace>()
+export const renaming = ref<{ item: Workspace; name: string }>()
+export function workspaceName(item?: Workspace) {
+  return item ? prefs.workspaceNames[item.id] || item.name : ''
+}
+export function renameWorkspace(item: Workspace) {
+  renaming.value = { item, name: workspaceName(item) }
+}
+function setWorkspaceName(item: Workspace, name: string) {
+  if (name === item.name) delete prefs.workspaceNames[item.id]
+  else prefs.workspaceNames[item.id] = name
+}
+export function saveWorkspaceName() {
+  const draft = renaming.value
+  if (!draft?.name.trim()) return
+  setWorkspaceName(draft.item, draft.name.trim())
+  renaming.value = undefined
+}
+export function matchesWorkspace(item: Workspace, query: string) {
+  return !query || [workspaceName(item), item.name, ...item.sources, ...item.roots]
+    .some(value => value.toLowerCase().includes(query))
+}
 export const settings = ref('')
 export const configPath = ref('')
 export const search = ref('')
+export const directoryOptions = ['全部', '单目录', '多目录'] as const
+export const sourceOptions = ['全部', '已保存', '自动发现'] as const
+export const directoryFilter = ref<typeof directoryOptions[number]>('全部')
+export const sourceFilter = ref<typeof sourceOptions[number]>('全部')
+const activity = shallowRef<Record<string, string>>({})
+export const currentActivity = computed(() => current.value && activity.value[current.value.id])
+let loadingActivity = false
+let refreshQueued = false
+export async function refreshActivity() {
+  if (loadingActivity) {
+    refreshQueued = true
+    return
+  }
+  loadingActivity = true
+  try {
+    const result = await request('activity')
+    activity.value = result
+  } catch {
+    // Keep the last successful snapshot until the next refresh.
+  } finally {
+    loadingActivity = false
+    if (refreshQueued) {
+      refreshQueued = false
+      void refreshActivity()
+    }
+  }
+}
+const byActivity = computed(() => {
+  const fallback = new Map(detected.value.map(w => [w.roots.join('\0'), w.activity]))
+  const native = (w: Workspace) => w.activity || fallback.get(w.roots.join('\0')) || ''
+  const times = activity.value
+  return [...workspaces.value].sort((a, b) => {
+    if (times[a.id] || times[b.id]) return (times[b.id] || '').localeCompare(times[a.id] || '')
+    return native(b).localeCompare(native(a))
+  })
+})
+const byHand = computed(() => {
+  const rank = new Map(prefs.workspaceOrder.map((id, i) => [id, i]))
+  return [...byActivity.value].sort((a, b) =>
+    (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size))
+})
+export function setWorkspaceSort(mode: SortMode, spaceId = defaultSpace, order?: string[]) {
+  const space = prefs.spaces.find(s => s.id === spaceId)
+  if (!space) return
+  if (mode === 'manual') {
+    // A drag replaces only the target group's order. A menu choice restores the last manual order.
+    const members = new Set(order)
+    prefs.workspaceOrder = [...(order || []), ...byHand.value.map(w => w.id).filter(id => !members.has(id))]
+  }
+  if (spaceId === defaultSpace) prefs.workspaceSort = mode
+  else space.sort = mode
+}
+export function moveWorkspace(id: string, targetId: string, after = false, spaceId?: string) {
+  const source = orderedSpaces.value.find(group => group.items.some(w => w.id === id))
+  const target = spaceId ? orderedSpaces.value.find(group => group.space.id === spaceId) : source
+  if (!source || !target || id === targetId) return
+
+  const order = target.items.map(w => w.id)
+  const from = order.indexOf(id)
+  if (from >= 0) order.splice(from, 1)
+  const index = targetId ? order.indexOf(targetId) : 0
+  if (index < 0) return
+  const to = index + (after ? 1 : 0)
+  if (from === to) return
+  order.splice(to, 0, id)
+  if (source !== target) {
+    source.space.members = source.space.members.filter(key => key !== id)
+    if (target.space.id !== defaultSpace) target.space.members.push(id)
+  }
+  setWorkspaceSort('manual', target.space.id, order)
+}
+export function saveSpace(id: string, name: string, members: string[]) {
+  const selected = new Set(members)
+  const existing = prefs.spaces.find(s => s.id === id)
+  if (!existing) {
+    const index = prefs.spaces.findIndex(s => s.id === defaultSpace)
+    prefs.spaces.splice(index, 0, { id, name, members })
+  } else {
+    existing.name = name
+    existing.members = members
+  }
+  for (const space of prefs.spaces) {
+    if (space.id !== id) space.members = space.members.filter(key => !selected.has(key))
+  }
+}
+export function moveSpace(id: string, delta: number, dragged = false) {
+  const from = prefs.spaces.findIndex(s => s.id === id)
+  const to = from + delta
+  if (!delta || from < 0 || to < 0 || to >= prefs.spaces.length) return
+  const group = orderedSpaces.value[from]
+  if (dragged && group.sort !== 'manual') setWorkspaceSort('manual', id, group.items.map(w => w.id))
+  prefs.spaces.splice(to, 0, ...prefs.spaces.splice(from, 1))
+}
+export function removeSpace(id: string) {
+  if (id !== defaultSpace) prefs.spaces = prefs.spaces.filter(s => s.id !== id)
+}
+const orderedSpaces = computed(() => {
+  const owner = new Map<string, string>()
+  for (const space of prefs.spaces) {
+    for (const key of space.members) owner.set(key, space.id)
+  }
+  return prefs.spaces.map(space => {
+    const sort = space.id === defaultSpace ? prefs.workspaceSort : space.sort || 'activity'
+    const ordered = sort === 'manual' ? byHand.value : byActivity.value
+    const items = ordered.filter(item => (owner.get(item.id) || defaultSpace) === space.id)
+    return { space, sort, items }
+  })
+})
+export const visibleSpaces = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  const savedIds = new Set(saved.value.map(w => w.id))
+  return orderedSpaces.value.map(group => ({
+    ...group,
+    items: group.items.filter(item => {
+      if (sourceFilter.value === '已保存' && !savedIds.has(item.id)) return false
+      if (sourceFilter.value === '自动发现' && savedIds.has(item.id)) return false
+      if (directoryFilter.value === '单目录' && item.roots.length !== 1) return false
+      if (directoryFilter.value === '多目录' && item.roots.length < 2) return false
+      return matchesWorkspace(item, query)
+    })
+  }))
+})
+export const visibleWorkspaces = computed(() => visibleSpaces.value.flatMap(group => group.items))
+export function clearWorkspaceFilters() {
+  directoryFilter.value = '全部'
+  sourceFilter.value = '全部'
+}
 export const notice = ref('')
 export const discovering = ref(false)
 export const discoveryError = ref('')
@@ -169,9 +331,10 @@ function monitor() {
   })
 }
 watch(() => prefs.watchChanges, monitor)
-export async function refresh(manual = true) {
+export async function refresh(manual = true, updateActivity = manual) {
   if (!current.value) return
   if (manual) sessionVersion.value++
+  if (updateActivity) void refreshActivity()
   if (busy.value) { pending = true; return }
   const version = epoch
   const start = performance.now()
@@ -187,6 +350,7 @@ export async function refresh(manual = true) {
       trees.value.map(t => t.root + t.repo + t.error).join('\0')
     const initial = !trees.value.length
     trees.value = data
+    if (watchChanged && data.some(t => t.linked)) void refreshActivity()
     elapsed.value = Math.round(performance.now() - start)
     if (initial) {
       for (const repo of repos.value) {
@@ -233,7 +397,14 @@ export function openWorkspace(item?: Workspace) {
   Object.assign(where, locations.get(item.id) ?? {
     tab: prefs.defaultBrowserMode, root: item.roots[0], path: '', group: '', session: '', filter: ''
   })
-  refresh()
+  refresh(true, false)
+}
+export function revealWorkspace(item: Workspace) {
+  if (!visibleWorkspaces.value.includes(item)) {
+    search.value = ''
+    clearWorkspaceFilters()
+  }
+  openWorkspace(item)
 }
 export async function discover() {
   if (discovering.value) return
@@ -241,8 +412,9 @@ export async function discover() {
   discoveryError.value = ''
   try {
     detected.value = await request('discover')
+    await refreshActivity()
     const target = current.value?.id || (prefs.restoreLastWorkspace ? prefs.lastWorkspace : '')
-    openWorkspace(workspaces.value.find(w => w.id === target) || workspaces.value[0])
+    openWorkspace(workspaces.value.find(w => w.id === target) || byActivity.value[0])
   } catch (error) {
     discoveryError.value = String(error)
     if (!current.value) openWorkspace(saved.value[0])
@@ -274,9 +446,14 @@ export async function init() {
     watch(prefs, () => localStorage.setItem('preferences', JSON.stringify(prefs)), { immediate: true })
   } catch (error) { toast(String(error)) }
   await discover()
+  const updateActivity = () => {
+    if (!document.hidden && !settings.value && workspaces.value.length) void refreshActivity()
+  }
+  document.addEventListener('visibilitychange', updateActivity)
+  window.setInterval(updateActivity, 15000)
 }
 export function edit(item: Workspace) {
-  editing.value = { ...item, id: saved.value.some(w => w.id === item.id) ? item.id : '', roots: [...item.roots] }
+  editing.value = { ...item, name: workspaceName(item), id: saved.value.some(w => w.id === item.id) ? item.id : '', roots: [...item.roots] }
 }
 export async function choose() {
   const paths = await request('choose')
@@ -288,15 +465,18 @@ export async function choose() {
   const existing = workspaces.value.find(w => JSON.stringify(w.roots) === JSON.stringify(paths))
   if (existing) {
     settings.value = ''
-    openWorkspace(existing)
+    revealWorkspace(existing)
   } else edit({id:'',name:nameOf(paths[0]),roots:paths,sources:[]})
 }
 export async function save() {
   if (!editing.value) return
   const {id, name, roots} = editing.value
-  saved.value = await request('save','',{id, name, roots:[...roots]})
+  const aliased = prefs.workspaceNames[id] ? saved.value.find(w => w.id === id) : undefined
+  saved.value = await request('save','',{id, name: aliased ? aliased.name : name, roots:[...roots]})
+  if (aliased) setWorkspaceName(aliased, name.trim())
   editing.value = undefined
   settings.value = search.value = ''
   locations.delete(saved.value[0].id)
-  openWorkspace(saved.value[0])
+  revealWorkspace(saved.value[0])
+  void refreshActivity()
 }

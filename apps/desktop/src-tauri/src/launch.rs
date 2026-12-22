@@ -213,6 +213,7 @@ mod tests {
             name: "sample".into(),
             roots: vec![base.join("a"), base.join("b")],
             sources: vec![],
+            activity: None,
             workspace_file: Some(original.clone()),
         };
         assert_eq!(workspace_file(base, &item).unwrap(), original);

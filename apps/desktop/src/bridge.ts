@@ -3,6 +3,7 @@ export interface Workspace {
   name: string
   roots: string[]
   sources: string[]
+  activity?: string
   workspaceFile?: string
 }
 
@@ -47,6 +48,7 @@ export interface Entry {
 
 interface Operations {
   discover: Workspace[]
+  activity: Record<string, string>
   choose: string[] | null
   library: { items: Workspace[]; prefs: Record<string, unknown> | null; location: string }
   save: Workspace[]

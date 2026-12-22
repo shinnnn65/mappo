@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { current, rows, busy, refresh, previous, next, move, tabs, icons, tab, where, agents, label, incomplete, statusError } from './workbench'
+import { workspaceName, current, rows, busy, refresh, previous, next, move, tabs, icons, tab, where, agents, label, incomplete, statusError } from './workbench'
 import { openAgent, workspaceMenu } from './menu'
 import Changes from './Changes.vue'
 import Files from './Files.vue'
@@ -25,7 +25,7 @@ function resize(event: PointerEvent) {
         <button class="icon-btn" data-tip="后退" :disabled="!previous.length" @click="move(false)"><Icon name="back"/></button>
         <button class="icon-btn" data-tip="前进" :disabled="!next.length" @click="move(true)"><Icon name="fwd"/></button>
       </div>
-      <span class="ws-title" :title="current?.name" data-tauri-drag-region>{{current?.name}}</span>
+      <span class="ws-title" :title="workspaceName(current)" data-tauri-drag-region>{{workspaceName(current)}}</span>
       <nav class="view-seg" aria-label="主视图切换">
         <div class="thumb" :style="{width:'34px',transform:'translateX('+(tabs.indexOf(where.tab)*36+3)+'px)'}"></div>
         <button v-for="(name,i) in tabs" :key="name" :data-tip="name+' ⌘'+(i+1)" :aria-label="name"

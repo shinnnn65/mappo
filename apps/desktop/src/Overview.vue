@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { nameOf } from './bridge'
-import { browse, current, repos, rows, reveal, select, tab, treeAt } from './workbench'
+import { browse, workspaceName, current, repos, rows, reveal, select, tab, treeAt } from './workbench'
 import { branchMenu, pathMenu, treeMenu } from './menu'
 const filtered = ref(false)
 const entries = computed(() => current.value!.roots.map(path => {
@@ -17,7 +17,7 @@ const entries = computed(() => current.value!.roots.map(path => {
       <div class="ov-hero">
         <div class="grow">
           <h2>工作区概览</h2>
-          <p>{{current?.name}} · {{current?.roots.length}} 个目录 · {{repos.length}} 个仓库 ·
+          <p>{{workspaceName(current)}} · {{current?.roots.length}} 个目录 · {{repos.length}} 个仓库 ·
             <button class="link-btn" @click="tab('变更')">{{rows.length}} 项变更</button></p>
           <div class="src-pills">
             <span v-for="source in current?.sources" :key="source" class="src-pill">{{source}}</span>

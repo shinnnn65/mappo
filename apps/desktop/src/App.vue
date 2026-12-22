@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import PopupMenu from './PopupMenu.vue'
+import WorkspaceGroups from './WorkspaceGroups.vue'
+import FilterPopover from './FilterPopover.vue'
 import WorkspaceView from './WorkspaceView.vue'
 import Settings from './Settings.vue'
-import { init, workspaces, search, saved, current, settings, discovering, discoveryError, notice, busy,
-  openWorkspace, edit, editing, save, choose, discover, refresh, step, tab, tabs, where, move } from './workbench'
-import { show, perform, menu, workspaceMenu, confirmation } from './menu'
+import { init, workspaces, search, current, settings, discovering, discoveryError, notice, busy,
+  directoryFilter, directoryOptions, sourceFilter, sourceOptions, clearWorkspaceFilters,
+  workspaceName, renaming, saveWorkspaceName, edit, editing, save, choose, discover, refresh, step, tab, tabs, where, move } from './workbench'
+import { show, perform, menu, confirmation } from './menu'
 
 const box = ref<HTMLInputElement>()
 const dialog = ref<HTMLDialogElement>()
@@ -15,16 +19,7 @@ function resizeSidebar(event: PointerEvent) {
   grip.onpointermove = e => sidebarWidth.value = Math.max(220,Math.min(320,e.clientX))
   grip.onlostpointercapture = () => grip.onpointermove = null
 }
-const groups = computed(() => {
-  const query = search.value.trim().toLowerCase()
-  const items = workspaces.value.filter(w => [w.name,...w.sources,...w.roots].some(s => s.toLowerCase().includes(query)))
-  const others = items.filter(w => !saved.value.includes(w))
-  return [
-    {name:'已保存', list: items.filter(w => saved.value.includes(w))},
-    {name:'多目录', list: others.filter(w => w.roots.length > 1)},
-    {name:'单目录', list: others.filter(w => w.roots.length === 1)}
-  ].filter(g => g.list.length)
-})
+const hasFilters = computed(() => directoryFilter.value !== '全部' || sourceFilter.value !== '全部')
 const additions = computed(() => workspaces.value.map(w => ({
   ...w, roots:w.roots.filter(r => !editing.value?.roots.includes(r))
 })).filter(w => w.roots.length))
@@ -39,7 +34,7 @@ function reorder(index:number, to:number) {
   paths.splice(to,0,...paths.splice(index,1))
 }
 function keydown(event: KeyboardEvent) {
-  if (event.isComposing || editing.value || confirmation.value) return
+  if (event.isComposing || document.querySelector('dialog[open]')) return
   const key = event.key.toLowerCase()
   if (key === 'escape') {
     if (menu.value) menu.value = undefined
@@ -65,13 +60,19 @@ function keydown(event: KeyboardEvent) {
     step(key === 'j' ? 1 : -1)
   }
 }
-watch([editing, confirmation], async () => {
+watch([editing, confirmation, renaming], async () => {
   await nextTick()
-  if (editing.value || confirmation.value) dialog.value?.showModal()
+  if (editing.value || confirmation.value || renaming.value) {
+    dialog.value?.showModal()
+    if (renaming.value) dialog.value?.querySelector('input')?.select()
+  }
   else dialog.value?.close()
 })
-watch(current, () => nextTick(() => document.querySelector('.ws-item.is-active')?.scrollIntoView({block:'nearest'})))
-function cancel() { editing.value = undefined; confirmation.value = undefined }
+function cancel() {
+  editing.value = undefined
+  confirmation.value = undefined
+  renaming.value = undefined
+}
 function confirmNow() {
   const action = confirmation.value!.run
   cancel()
@@ -87,7 +88,7 @@ onMounted(() => {
   window.__TAURI__.event.listen('menu-action', ({payload}) => {
     const keys: Record<string,string> = { settings:',',open:'o',scan:'r',changes:'1',sessions:'2',overview:'3',files:'4',search:'k',refresh:'r' }
     if (keys[payload]) keydown(new KeyboardEvent('keydown',{key:keys[payload],metaKey:true,shiftKey:payload==='scan'}))
-    if (where.tab==='变更' && !settings.value && !editing.value && !confirmation.value) {
+    if (where.tab==='变更' && !settings.value && !document.querySelector('dialog[open]')) {
       if (payload==='next') step(1)
       if (payload==='previous') step(-1)
     }
@@ -114,26 +115,34 @@ onMounted(() => {
         <div class="search-box"><Icon name="search" />
           <input ref="box" placeholder="搜索工作区" v-model="search">
           <button v-if="search" aria-label="清空搜索" @click="search=''"><Icon name="xmark"/></button>
-          <span v-else class="kbd">⌘K</span>
         </div>
-        <button class="icon-btn" data-tip="导入工作区" aria-label="导入工作区" @click="show($event, [
+        <FilterPopover label="筛选工作区" :active="hasFilters" @clear="clearWorkspaceFilters">
+          <div role="group" aria-label="目录数量">
+            <small>目录数量</small>
+            <div class="ws-filter-grid">
+              <button v-for="option in directoryOptions" :key="option" class="agent-filter-btn"
+                :aria-pressed="directoryFilter===option" @click="directoryFilter=option">{{ option }}</button>
+            </div>
+          </div>
+          <div role="group" aria-label="工作区来源">
+            <small>工作区来源</small>
+            <div class="ws-filter-grid">
+              <button v-for="option in sourceOptions" :key="option" class="agent-filter-btn"
+                :aria-pressed="sourceFilter===option" @click="sourceFilter=option">{{ option }}</button>
+            </div>
+          </div>
+        </FilterPopover>
+        <button class="icon-btn" aria-label="导入工作区" title="导入工作区" @click="show($event, [
           {title:'选择多个目录…',run:choose},
           ...(current ? [{title:'设置当前工作区…',run:()=>edit(current!)}] : [])
         ])"><Icon name="plus"/></button>
         <button class="icon-btn" aria-label="重新扫描" title="重新扫描" :class="{'is-spinning':discovering}" :disabled="discovering" @click="discover"><Icon name="refresh"/></button>
       </div>
-      <div class="sidebar-list">
-        <div v-for="group in groups" :key="group.name">
-          <div class="ws-group-title">{{ group.name }} · {{ group.list.length }}</div>
-          <button v-for="w in group.list" :key="w.id" class="ws-item" :class="{'is-active':w.id===current?.id}"
-            :title="[...w.sources,...w.roots].join('\n')" @contextmenu.prevent="workspaceMenu($event,w)"
-            @click="w.id!==current?.id && openWorkspace(w)">
-            <span class="ws-item-left"><Icon :name="w.roots.length>1?'stack':'folder'"/><span class="ws-item-name">{{ w.name }}</span></span>
-            <span class="ws-count">{{ w.roots.length }}</span>
-          </button>
-        </div>
-        <p v-if="!groups.length" class="empty">{{ discovering ? '正在发现工作区…' : '未找到工作区' }}</p>
+      <div v-if="hasFilters" class="active-chips ws-chips">
+        <button v-if="directoryFilter!=='全部'" class="chip" @click="directoryFilter='全部'">{{ directoryFilter }}<Icon name="xmark"/></button>
+        <button v-if="sourceFilter!=='全部'" class="chip" @click="sourceFilter='全部'">{{ sourceFilter }}<Icon name="xmark"/></button>
       </div>
+      <WorkspaceGroups/>
       <p v-if="discoveryError" class="warn">{{ discoveryError }}</p>
       <div class="sidebar-footer"><button class="footer-btn" @click="settings='常规'"><Icon name="gear"/>设置</button></div>
     </aside>
@@ -145,13 +154,21 @@ onMounted(() => {
         <button v-else class="send-btn" @click="choose">打开目录…</button>
       </div>
     </div>
-    <div v-if="menu" class="popup" :style="{left:menu.x+'px',top:menu.y+'px'}">
-      <button v-for="action in menu.actions" :key="action.title+action.hint" @click="perform(action.run)">
-        <span class="truncate">{{action.title}}</span><small v-if="action.hint" :title="action.hint">{{action.hint}}</small>
-      </button>
-    </div>
+    <PopupMenu v-if="menu" :actions="menu.actions"
+      :style="{left:menu.x+'px',top:menu.y+'px',width:(menu.width||274)+'px'}"/>
     <div class="toast" :class="{'is-show':notice}" role="status">{{notice}}</div>
-    <dialog ref="dialog" @cancel.prevent="cancel">
+    <dialog ref="dialog" :class="{'space-dialog':renaming}" @cancel.prevent="cancel">
+      <form v-if="renaming" @submit.prevent="saveWorkspaceName">
+        <h2>重命名工作区</h2>
+        <input autofocus required aria-label="工作区名称" placeholder="工作区名称" v-model="renaming.name">
+        <small>仅在 Mappo 中显示</small>
+        <footer>
+          <button v-if="renaming.name!==renaming.item.name" type="button" class="link-btn restore-name"
+            :title="renaming.item.name" @click="renaming.name=renaming.item.name">恢复原名</button>
+          <button type="button" class="action-btn" @click="cancel">取消</button>
+          <button class="send-btn" :disabled="!renaming.name.trim()">保存</button>
+        </footer>
+      </form>
       <template v-if="confirmation">
         <h2>{{confirmation.title}}</h2><p>{{confirmation.detail}}</p>
         <footer><button class="action-btn" autofocus @click="cancel">取消</button><button class="action-btn danger" @click="confirmNow">确认</button></footer>
@@ -172,7 +189,7 @@ onMounted(() => {
         <footer>
           <button type="button" class="action-btn" @click="choose">添加目录…</button>
           <select @change="merge" aria-label="合并已有工作区"><option value="">合并已有工作区</option>
-            <option v-for="w in additions" :key="w.id" :value="w.id">{{ w.name }} · {{ w.sources.join(' / ') }} · 添加 {{ w.roots.length }} 个目录</option>
+            <option v-for="w in additions" :key="w.id" :value="w.id">{{ workspaceName(w) }} · {{ w.sources.join(' / ') }} · 添加 {{ w.roots.length }} 个目录</option>
           </select>
           <button type="button" class="action-btn push" @click="cancel">取消</button>
           <button class="send-btn" :disabled="saving || !editing.name.trim() || !editing.roots.length">保存</button>

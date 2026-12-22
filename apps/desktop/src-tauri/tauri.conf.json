@@ -12,7 +12,7 @@
     "windows": [
       {
         "title": "Mappo", "width": 1370, "height": 850, "minWidth": 960, "minHeight": 580,
-        "titleBarStyle": "Overlay", "hiddenTitle": true
+        "titleBarStyle": "Overlay", "hiddenTitle": true, "dragDropEnabled": false
       }
     ],
     "security": {

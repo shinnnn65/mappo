@@ -11,6 +11,37 @@ const vite = await createServer({
 })
 after(() => vite.close())
 
+test('workspace filters combine search, directory count and origin without changing selection', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts?workspace-filter')
+  const saved = { id: 'saved', name: 'Store', roots: ['/app', '/docs'], sources: ['已保存'] }
+  const recent = { id: 'recent', name: 'Notes', roots: ['/notes'], sources: ['Cursor'] }
+  const older = { id: 'older', name: 'Shop', roots: ['/app', '/api'], sources: ['Cursor'] }
+  state.saved.value = [saved]
+  state.detected.value = [recent, older]
+  state.current.value = recent
+  const visible = () => state.visibleWorkspaces.value.map(w => w.id)
+  assert.deepEqual(visible(), ['saved', 'recent', 'older'])
+  state.directoryFilter.value = '多目录'
+  assert.deepEqual(visible(), ['saved', 'older'])
+  state.sourceFilter.value = '已保存'
+  assert.deepEqual(visible(), ['saved'])
+  state.search.value = ' /API '
+  assert.deepEqual(visible(), [])
+  state.clearWorkspaceFilters()
+  assert.deepEqual(visible(), ['older'])
+  state.search.value = 'cursor'
+  state.sourceFilter.value = '自动发现'
+  state.directoryFilter.value = '单目录'
+  assert.deepEqual(visible(), ['recent'])
+  assert.equal(state.current.value, recent)
+})
+
 test('diff numbers restart at each hunk and include literal plus signs', async () => {
   const { codeLines } = await vite.ssrLoadModule('/src/codeLines.ts')
   const patch = [
@@ -141,4 +172,143 @@ test('rootLabel hides full paths and disambiguates duplicate folder names', asyn
   assert.equal(rootLabel('/example/unique-pkg', list), 'unique-pkg')
   assert.equal(rootLabel('/example/workspace/app', list), 'app (workspace)')
   assert.equal(rootLabel('/example/feature-a/app', list), 'app (feature-a)')
+})
+
+test('visibleWorkspaces sorts by activity by default and persists manual reordering', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts?sort-test')
+  state.saved.value = [
+    { id: 's1', name: 'saved-old', roots: ['/example/old'], sources: ['已保存'] }
+  ]
+  state.detected.value = [
+    { id: 'd1', name: 'det-mid', roots: ['/example/mid'], sources: ['Codex 项目'], activity: '2026-12-20T00:00:00Z' },
+    { id: 'd2', name: 'det-new', roots: ['/example/new'], sources: ['Cursor 工作区'], activity: '2026-12-22T00:00:00Z' },
+    { id: 'd3', name: 'det-old', roots: ['/example/old'], sources: ['Codex 项目'], activity: '2026-12-21T00:00:00Z' }
+  ]
+  state.prefs.workspaceSort = 'activity'
+  state.prefs.workspaceOrder = []
+  assert.deepEqual(state.visibleWorkspaces.value.map(w => w.id), ['d2', 's1', 'd3', 'd1'])
+  state.setWorkspaceSort('manual')
+  assert.deepEqual(state.prefs.workspaceOrder, ['d2', 's1', 'd3', 'd1'])
+  state.moveWorkspace('d1', 'd2', false)
+  assert.deepEqual(state.visibleWorkspaces.value.map(w => w.id), ['d1', 'd2', 's1', 'd3'])
+})
+
+test('spaces persist one membership, independent order and live activity without switching selection', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  let times = { a: '2026-01-01', b: '2026-01-02' }
+  globalThis.window = { __TAURI__: { core: { invoke: async (_, { input }) => {
+    assert.equal(input.op, 'activity')
+    return times
+  } } } }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+    delete globalThis.window
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts?space-test')
+  state.detected.value = ['a', 'b', 'c'].map(id => ({
+    id, name: id, roots: ['/' + id], sources: [], activity: '2026-02-03'
+  }))
+  state.current.value = state.detected.value[2]
+  const groups = () => state.visibleSpaces.value.map(group => group.items.map(item => item.id))
+  await state.refreshActivity()
+  assert.deepEqual(groups(), [['b', 'a', 'c']])
+  state.saveSpace('one', 'One', ['a', 'b'])
+  assert.deepEqual(groups(), [['b', 'a'], ['c']])
+  times = { ...times, a: '2026-02-04' }
+  await state.refreshActivity()
+  assert.deepEqual(groups(), [['a', 'b'], ['c']])
+  assert.equal(state.current.value.id, 'c')
+  state.moveWorkspace('b', 'a')
+  assert.equal(state.visibleSpaces.value[0].sort, 'manual')
+  assert.equal(state.prefs.workspaceSort, 'activity')
+  state.moveWorkspace('b', 'c')
+  state.moveSpace('one', 1)
+  assert.deepEqual(groups(), [['c'], ['b', 'a']])
+  state.saveSpace('one', 'Renamed', ['a', 'b'])
+  const snapshot = JSON.stringify(state.prefs)
+  state.removeSpace('one')
+  assert.deepEqual(groups(), [['a', 'b', 'c']])
+  Object.assign(state.prefs, JSON.parse(snapshot))
+  assert.equal(state.prefs.spaces[1].name, 'Renamed')
+  assert.deepEqual(groups(), [['c'], ['b', 'a']])
+  state.saveSpace('two', 'Two', ['b'])
+  assert.deepEqual(groups(), [['b'], ['c'], ['a']])
+  state.removeSpace('two')
+  assert.deepEqual(groups(), [['b', 'c'], ['a']])
+})
+
+test('workspace aliases survive rediscovery and stay local to each ID', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts?rename')
+  const original = { id: 'native', name: 'Original', roots: ['/one', '/two'], sources: ['Cursor'] }
+  const saved = { ...original, id: 'saved', sources: ['已保存'] }
+  state.saved.value = [saved]
+  state.detected.value = [original]
+  state.current.value = saved
+  state.renameWorkspace(original)
+  state.renaming.value.name = '  Local name  '
+  state.saveWorkspaceName()
+  state.detected.value = [{ ...original }]
+  assert.equal(state.workspaceName(state.detected.value[0]), 'Local name')
+  assert.equal(state.workspaceName(state.current.value), 'Original')
+  assert.equal(original.name, 'Original')
+  assert.equal(state.workspaces.value.length, 2)
+  state.search.value = 'local name'
+  assert.deepEqual(state.visibleWorkspaces.value.map(w => w.id), ['native'])
+  state.search.value = 'original'
+  assert.equal(state.visibleWorkspaces.value.length, 2)
+  state.renameWorkspace(original)
+  state.renaming.value.name = original.name
+  state.saveWorkspaceName()
+  assert.deepEqual(state.prefs.workspaceNames, {})
+})
+
+test('dropping a workspace or space switches only the affected group to manual order', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts?drop-test')
+  state.detected.value = ['a', 'b', 'c', 'd'].map(id => ({
+    id, name: id, roots: ['/' + id], sources: []
+  }))
+  const groups = () => state.visibleSpaces.value.map(group => group.items.map(item => item.id))
+  state.prefs.workspaceOrder = ['d', 'b', 'c', 'a']
+  state.moveWorkspace('b', 'a', true)
+  state.moveWorkspace('a', 'a')
+  assert.equal(state.prefs.workspaceSort, 'activity')
+  state.moveWorkspace('d', 'a')
+  assert.equal(state.prefs.workspaceSort, 'manual')
+  assert.deepEqual(groups(), [['d', 'a', 'b', 'c']])
+
+  state.setWorkspaceSort('activity')
+  state.saveSpace('team', 'Team', ['a', 'b'])
+  state.moveSpace('team', 0, true)
+  assert.equal(state.visibleSpaces.value[0].sort, 'activity')
+  state.moveSpace('team', 1, true)
+  assert.deepEqual(groups(), [['c', 'd'], ['a', 'b']])
+  assert.deepEqual(state.visibleSpaces.value.map(group => group.sort), ['activity', 'manual'])
+
+  state.moveWorkspace('a', 'c', true, state.defaultSpace)
+  assert.deepEqual(groups(), [['c', 'a', 'd'], ['b']])
+  assert.equal(state.prefs.workspaceSort, 'manual')
+  state.saveSpace('empty', 'Empty', [])
+  state.moveWorkspace('b', '', false, 'empty')
+  assert.deepEqual(groups(), [['b'], ['c', 'a', 'd'], []])
+  assert.equal(state.visibleSpaces.value[0].sort, 'manual')
 })

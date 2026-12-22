@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -10,7 +11,8 @@ archive = resources / "mappo.pyz"
 sys.path.insert(0, str(archive if archive.exists() else resources.parents[2] / "src"))
 
 from mappo.core.engine import discover
-from mappo.core.models import root_path, stable_id
+from mappo.core.models import activity_time, root_path, stable_id
+from mappo.providers.cursor import cursor_session_headers
 from mappo.sessions.handoff import list_sessions
 from mappo.sessions.providers import PROVIDERS
 
@@ -90,7 +92,7 @@ def session_headers(paths):
             result[key] = {
                 "id": key, "agent": agent, "nativeID": row["session_id"],
                 "variant": variant or "", "title": row["title"], "roots": row["roots"],
-                "updated": row["updated_at"] or "", "branch": row["git_branch"],
+                "updated": row["updated_at"] or row["created_at"] or "", "branch": row["git_branch"],
                 "coverage": row["coverage"],
             }
     return sorted(result.values(), key=lambda item: item["updated"], reverse=True)
@@ -113,6 +115,29 @@ def transcript(agent, variant, native_id):
         "clipped": len(messages) > len(recent) or any(len(m["text"]) > 12000 for m in recent),
         "messages": [{"role": m["role"], "text": m["text"][:12000]} for m in recent],
     }
+
+
+def _session_times(agent, home):
+    if agent == "cursor":
+        for _, _, created, updated, _, _, roots, tracked in cursor_session_headers(home):
+            yield tracked or roots[:1], activity_time(updated) or activity_time(created)
+        return
+    lister, _ = PROVIDERS[agent]
+    for row in lister(home):
+        yield row["roots"], row["updated_at"] or row["created_at"]
+
+
+def latest_session_activity():
+    latest = {}
+    for agent in AGENTS:
+        try:
+            for roots, stamp in _session_times(agent, Path.home()):
+                if stamp:
+                    for root in roots:
+                        latest[root] = max(latest.get(root, ""), stamp)
+        except (OSError, sqlite3.Error, ValueError, TypeError):
+            continue
+    return latest
 
 
 def workspaces():
@@ -152,19 +177,17 @@ def workspaces():
         if source not in workspace["sources"]:
             workspace["sources"].append(source)
         workspace["activity"] = max(workspace["activity"], row["last_activity"] or "")
-    items = []
     for item in result.values():
         item.pop("_named_from_file", None)
-        items.append(item)
-    return sorted(items, key=lambda item: (
-        len(item["roots"]) > 1, item["activity"], len(item["roots"])
-    ), reverse=True)
+    return sorted(result.values(), key=lambda item: item["activity"], reverse=True)
 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
     if not args:
         output = workspaces()
+    elif args == ["activity"]:
+        output = latest_session_activity()
     elif args[0] == "sessions" and len(args) > 1:
         output = session_headers(args[1:])
     elif args[0] == "read" and len(args) == 4:
