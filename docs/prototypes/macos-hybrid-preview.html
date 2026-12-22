@@ -1,0 +1,1525 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mappo 融合版 UI 原型（现布局 · 方案 B 配色 · 方案 A 动效与图标）</title>
+<style>
+/* ===== Scheme B (Crisp Studio / apps/web/app.css) Color Tokens + Scheme A Motion ===== */
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
+
+  /* Scheme A bouncy / snappy motion tokens */
+  --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-smooth: cubic-bezier(0.2, 0, 0, 1);
+  --dur-press: 90ms;
+  --dur-fast: 150ms;
+  --dur-mid: 260ms;
+
+  /* Stage */
+  --stage-bg: #e8e9ee;
+  --stage-bar: rgba(255, 255, 255, 0.78);
+  --stage-line: rgba(0, 0, 0, 0.08);
+  --stage-pill: rgba(0, 0, 0, 0.055);
+  --stage-thumb: #ffffff;
+
+  /* Crisp Studio Light Palette */
+  --win-bg: #f2f2f5;
+  --panel-bg: #ffffff;
+  --rail-bg: #f7f8fa;
+  --canvas-bg: #ffffff;
+  --card-bg: #ffffff;
+  --subtle: #ececf0;
+  --control: rgba(0, 0, 0, 0.045);
+  --hover: rgba(0, 0, 0, 0.042);
+  --selected: rgba(0, 113, 227, 0.10);
+  --selected-fg: #0058b0;
+  --text: #1d1d1f;
+  --soft: #6e6e73;
+  --muted: #86868b;
+  --line: rgba(0, 0, 0, 0.075);
+  --line-strong: rgba(0, 0, 0, 0.13);
+  --accent: #0071e3;
+  --accent-hover: #0077ed;
+  --accent-soft: rgba(0, 113, 227, 0.11);
+  --accent-fg: #ffffff;
+  --ok: #1d8348;
+  --ok-bg: rgba(29, 131, 72, 0.12);
+  --plus-bg: #e4f6eb;
+  --plus-fg: #147345;
+  --minus-bg: #ffebee;
+  --minus-fg: #b13245;
+  --warn: #b4690e;
+  --warn-bg: rgba(180, 105, 14, 0.12);
+  --user-bubble: rgba(0, 113, 227, 0.09);
+  --branch-bg: rgba(0, 113, 227, 0.085);
+  --branch-fg: #0062c4;
+  --win-shadow: 0 28px 72px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.08);
+  --card-shadow: 0 4px 20px rgba(0, 0, 0, 0.045), 0 1px 2px rgba(0, 0, 0, 0.03), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  --popover-shadow: 0 14px 36px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.08);
+  --progress-grad: linear-gradient(90deg, transparent, #0071e3, #52a9ff, transparent);
+}
+
+:root[data-theme="dark"] {
+  --stage-bg: #08090b;
+  --stage-bar: rgba(24, 25, 30, 0.80);
+  --stage-line: rgba(255, 255, 255, 0.09);
+  --stage-pill: rgba(255, 255, 255, 0.07);
+  --stage-thumb: #2a2c34;
+
+  /* Crisp Studio Dark Palette */
+  --win-bg: #0e0f12;
+  --panel-bg: #17181d;
+  --rail-bg: #131418;
+  --canvas-bg: #15161b;
+  --card-bg: #1c1d22;
+  --subtle: #24262d;
+  --control: rgba(255, 255, 255, 0.07);
+  --hover: rgba(255, 255, 255, 0.06);
+  --selected: rgba(10, 132, 255, 0.18);
+  --selected-fg: #76bbff;
+  --text: #f5f5f7;
+  --soft: #acacb6;
+  --muted: #84848f;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --accent: #0a84ff;
+  --accent-hover: #409cff;
+  --accent-soft: rgba(10, 132, 255, 0.18);
+  --accent-fg: #ffffff;
+  --ok: #30d158;
+  --ok-bg: rgba(48, 209, 88, 0.16);
+  --plus-bg: rgba(48, 209, 88, 0.14);
+  --plus-fg: #7bdfa7;
+  --minus-bg: rgba(255, 69, 58, 0.15);
+  --minus-fg: #ff95a1;
+  --warn: #ffb340;
+  --warn-bg: rgba(255, 179, 64, 0.15);
+  --user-bubble: rgba(10, 132, 255, 0.16);
+  --branch-bg: rgba(10, 132, 255, 0.14);
+  --branch-fg: #6eb5ff;
+  --win-shadow: 0 32px 84px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.10);
+  --card-shadow: 0 6px 24px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.075);
+  --popover-shadow: 0 16px 40px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  --progress-grad: linear-gradient(90deg, transparent, #0a84ff, #64b5ff, transparent);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  background: var(--stage-bg);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 20px 20px;
+  gap: 12px;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  transition: background var(--dur-mid) var(--ease-smooth), color var(--dur-mid) var(--ease-smooth);
+}
+button, input, textarea { font: inherit; color: inherit; }
+button {
+  border: 0; background: none; cursor: pointer; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  transition: transform var(--dur-press) var(--ease-smooth), background var(--dur-fast) var(--ease-smooth), color var(--dur-fast) var(--ease-smooth), opacity var(--dur-fast) var(--ease-smooth);
+}
+button:active { transform: scale(0.95); }
+button:disabled { opacity: 0.35; cursor: default; transform: none; }
+[hidden] { display: none !important; }
+svg { display: block; flex: none; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Outer compact preview bar */
+.stage-bar {
+  width: min(1320px, 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: var(--stage-bar);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--stage-line);
+  flex-shrink: 0;
+}
+.stage-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 12.5px; }
+.stage-sub { font-size: 12px; color: var(--soft); }
+.seg {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--stage-pill);
+  gap: 2px;
+}
+.seg .thumb {
+  position: absolute;
+  top: 3px; bottom: 3px; left: 0;
+  border-radius: 7px;
+  background: var(--stage-thumb);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
+  transition: transform var(--dur-mid) var(--ease-snappy), width var(--dur-mid) var(--ease-snappy);
+  pointer-events: none;
+}
+.seg button {
+  position: relative; z-index: 1;
+  height: 26px; padding: 0 11px; border-radius: 7px;
+  font-size: 12px; font-weight: 500; color: var(--soft);
+}
+.seg button.is-active { color: var(--text); font-weight: 600; }
+
+/* ===== macOS Window Shell (Unified Edge-to-Edge Split with Crisp Hairline) ===== */
+.window {
+  position: relative;
+  width: min(1320px, 100%);
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 16px;
+  background: var(--canvas-bg);
+  box-shadow: var(--win-shadow);
+  padding: 0;
+  display: flex;
+  gap: 0;
+  overflow: hidden;
+  transition: background var(--dur-mid) var(--ease-smooth), box-shadow var(--dur-mid) var(--ease-smooth);
+}
+
+/* Top blue shimmer progress bar */
+.progress-line {
+  position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  z-index: 60; pointer-events: none; opacity: 0; overflow: hidden;
+  transition: opacity 180ms var(--ease-smooth);
+}
+.progress-line.is-active { opacity: 1; }
+.progress-line::after {
+  content: ""; display: block; width: 100%; height: 100%;
+  background: var(--progress-grad);
+  transform: translateX(-100%);
+}
+.progress-line.is-active::after { animation: shimmer 900ms var(--ease-smooth) infinite; }
+@keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+/* Subtle floating hairline accent along top edge of window (Scheme A touch in Scheme B blue) */
+.accent-hairline {
+  position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, var(--accent) 0%, color-mix(in srgb, var(--accent), transparent 72%) 55%, transparent 100%);
+  opacity: 0.55; pointer-events: none; z-index: 40;
+}
+
+/* Traffic lights */
+.lights { display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; }
+.lights i { width: 11px; height: 11px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.14); }
+.lights .l-red { background: #ff5f57; }
+.lights .l-yel { background: #febc2e; }
+.lights .l-grn { background: #28c840; }
+
+/* Bouncy floating pill tooltip (Scheme A signature) */
+[data-tip] { position: relative; }
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translate(-50%, -4px) scale(0.92);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: var(--popover-shadow);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 70;
+  transition: opacity 140ms var(--ease-smooth), transform 190ms var(--ease-bounce);
+}
+[data-tip]:hover::after { opacity: 1; transform: translate(-50%, 0) scale(1); }
+[data-tip-right]::after {
+  top: 50%; left: calc(100% + 9px);
+  transform: translate(-5px, -50%) scale(0.92);
+}
+[data-tip-right]:hover::after { transform: translate(0, -50%) scale(1); }
+
+/* ===== Persistent Left Workspace Sidebar ===== */
+.sidebar {
+  width: 244px;
+  flex-shrink: 0;
+  background: var(--rail-bg);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  transition: background var(--dur-mid) var(--ease-smooth);
+}
+.sidebar-chrome {
+  height: 36px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.sidebar-search-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px 10px;
+  flex-shrink: 0;
+}
+.search-box {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--control);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  transition: border-color var(--dur-fast) var(--ease-smooth), background var(--dur-fast) var(--ease-smooth), box-shadow var(--dur-fast) var(--ease-smooth);
+}
+.search-box:focus-within {
+  background: var(--card-bg);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.search-box input {
+  width: 100%; min-width: 0; border: 0; background: none; outline: none; font-size: 12.5px;
+}
+.search-box input::placeholder { color: var(--muted); }
+.kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--card-bg);
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.icon-btn {
+  width: 28px; height: 28px; border-radius: 8px; color: var(--soft); flex-shrink: 0;
+}
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.icon-btn.is-active { background: var(--accent-soft); color: var(--accent); }
+.icon-btn.is-spinning svg { animation: spin 720ms linear infinite; color: var(--accent); }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.sidebar-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 2px 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ws-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 2px 8px 4px;
+  letter-spacing: 0.01em;
+}
+.ws-item {
+  width: 100%;
+  justify-content: space-between;
+  padding: 7px 9px;
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.ws-item:hover { background: var(--hover); }
+.ws-item.is-active {
+  background: var(--selected);
+  color: var(--selected-fg);
+  font-weight: 600;
+}
+.ws-item-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ws-item-left svg { width: 15px; height: 15px; color: var(--soft); }
+.ws-item.is-active .ws-item-left svg { color: var(--accent); }
+.ws-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-count {
+  font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0;
+}
+.ws-item.is-active .ws-count { color: var(--selected-fg); opacity: 0.78; }
+
+.sidebar-footer {
+  padding: 8px;
+  border-top: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.footer-btn {
+  width: 100%;
+  justify-content: flex-start;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--soft);
+  font-size: 12.5px;
+  font-weight: 500;
+  gap: 8px;
+}
+.footer-btn:hover { background: var(--hover); color: var(--text); }
+.footer-btn.is-active { background: var(--selected); color: var(--selected-fg); font-weight: 600; }
+
+/* Settings sidebar back row */
+.settings-back {
+  margin: 10px 10px 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  justify-content: flex-start;
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--text);
+}
+.settings-back:hover { background: var(--hover); }
+.settings-nav-item {
+  width: 100%;
+  justify-content: flex-start;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--soft);
+  gap: 9px;
+}
+.settings-nav-item:hover { background: var(--hover); color: var(--text); }
+.settings-nav-item.is-active { background: var(--selected); color: var(--selected-fg); font-weight: 600; }
+
+/* ===== Right Main Pane ===== */
+.main-card {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--canvas-bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: background var(--dur-mid) var(--ease-smooth);
+}
+
+/* Top Header (same structure as current macOS app!) */
+.topbar {
+  height: 52px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.nav-arrows { display: inline-flex; align-items: center; gap: 2px; }
+.ws-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+.view-seg {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--subtle);
+  gap: 2px;
+  flex-shrink: 0;
+}
+.view-seg .thumb {
+  position: absolute;
+  top: 3px; bottom: 3px; left: 0;
+  border-radius: 7.5px;
+  background: var(--card-bg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.11), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
+  transition: transform var(--dur-mid) var(--ease-snappy), width var(--dur-mid) var(--ease-snappy);
+  pointer-events: none;
+}
+.view-seg button {
+  position: relative; z-index: 1;
+  width: 34px; height: 28px; padding: 0; border-radius: 7.5px;
+  font-size: 12.5px; font-weight: 500; color: var(--soft);
+}
+.view-seg button svg { width: 15px; height: 15px; opacity: 0.85; }
+.view-seg button:hover { color: var(--text); }
+.view-seg button.is-active { color: var(--accent); font-weight: 600; }
+.view-seg button.is-active svg { color: var(--accent); opacity: 1; }
+.tab-badge {
+  position: absolute;
+  top: 2px; right: 2px;
+  min-width: 13px; height: 13px; padding: 0 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 9px; font-weight: 700; line-height: 13px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 1.5px var(--subtle);
+  pointer-events: none;
+}
+.view-seg button.is-active .tab-badge {
+  box-shadow: 0 0 0 1.5px var(--card-bg);
+}
+
+/* Right-aligned Action Group */
+.topbar-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.agent-stack {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--control);
+  border: 1px solid var(--line);
+}
+.agent-avatar {
+  width: 22px; height: 22px; border-radius: 7px;
+  background: var(--card-bg);
+  box-shadow: 0 0 0 2px var(--panel-bg);
+  transition: margin-left 220ms var(--ease-snappy), transform 200ms var(--ease-bounce), box-shadow 150ms var(--ease-smooth);
+}
+.agent-avatar + .agent-avatar { margin-left: -6px; }
+.agent-stack:hover .agent-avatar + .agent-avatar { margin-left: 5px; }
+.agent-avatar:hover { transform: translateY(-2px) scale(1.12); z-index: 10; box-shadow: 0 0 0 2px var(--card-bg), 0 4px 10px rgba(0, 0, 0, 0.14); }
+.ag-glyph {
+  width: 14px; height: 14px; border-radius: 4px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 9px; font-weight: 800; color: #fff;
+}
+.ag-cursor { background: #18181b; }
+.ag-codex { background: #1f8a65; }
+.ag-anti { background: linear-gradient(135deg, #2563eb, #06b6d4); }
+.hairline-v { width: 1px; height: 16px; background: var(--line-strong); margin: 0 2px; }
+
+/* ===== Workspace Body Panes ===== */
+.content-slot {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.split-view {
+  flex: 1; display: flex; min-width: 0; min-height: 0;
+}
+.mid-pane {
+  width: 312px;
+  flex-shrink: 0;
+  background: var(--rail-bg);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+}
+.mid-head {
+  height: 44px;
+  padding: 0 12px 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+  font-size: 12.5px;
+}
+.mid-body {
+  flex: 1 1 auto; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px;
+}
+.mid-footer {
+  height: 36px; padding: 0 12px;
+  border-top: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11.5px; color: var(--muted); flex-shrink: 0;
+}
+.status-row { display: inline-flex; align-items: center; gap: 8px; }
+.live-dot {
+  width: 6.5px; height: 6.5px; border-radius: 50%; background: var(--ok); position: relative;
+}
+.live-dot::after {
+  content: ""; position: absolute; inset: -4px; border-radius: 50%;
+  background: var(--ok); opacity: 0.3; animation: breathe 2.4s ease-in-out infinite;
+}
+@keyframes breathe {
+  0%, 100% { transform: scale(0.75); opacity: 0.14; }
+  50% { transform: scale(1.35); opacity: 0.42; }
+}
+
+.detail-pane {
+  flex: 1 1 auto; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column; background: var(--canvas-bg);
+}
+.view-fade { animation: view-in 240ms var(--ease-snappy); }
+@keyframes view-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Repo / Worktree / File rows */
+.repo-block { margin-bottom: 8px; display: flex; flex-direction: column; gap: 1px; }
+.repo-head {
+  width: 100%; justify-content: space-between;
+  padding: 6px 8px; border-radius: 8px; font-weight: 600; font-size: 12.5px;
+}
+.repo-head:hover { background: var(--hover); }
+.repo-badge {
+  font-size: 11px; font-weight: 600; padding: 0 6px; line-height: 18px;
+  border-radius: 999px; background: var(--subtle); color: var(--soft); font-variant-numeric: tabular-nums;
+}
+.branch-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 5px 8px 5px 20px; border-radius: 8px; font-size: 11.5px; color: var(--soft);
+  max-height: 36px; overflow: hidden;
+  transition: max-height 240ms var(--ease-snappy), opacity 200ms var(--ease-smooth), padding 240ms var(--ease-snappy);
+}
+.branch-row.is-removing { max-height: 0; opacity: 0; padding-top: 0; padding-bottom: 0; pointer-events: none; }
+.branch-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-family: var(--font-mono); font-size: 11px;
+  padding: 2px 6px; border-radius: 6px;
+  background: var(--branch-bg); color: var(--branch-fg);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.wt-badge {
+  font-size: 10.5px; font-weight: 600; padding: 1px 5px; border-radius: 5px;
+  background: var(--warn-bg); color: var(--warn); flex-shrink: 0;
+}
+.wt-name { font-family: var(--font-mono); font-size: 11px; color: var(--warn); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trash-btn { width: 22px; height: 22px; border-radius: 6px; color: var(--muted); }
+.trash-btn:hover { background: var(--minus-bg); color: var(--minus-fg); }
+
+.file-row {
+  width: 100%; justify-content: space-between;
+  padding: 6px 9px 6px 26px; border-radius: 8px; font-size: 12.5px;
+}
+.file-row:hover { background: var(--hover); }
+.file-row.is-active { background: var(--selected); color: var(--selected-fg); font-weight: 600; }
+.file-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.file-dir { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-row.is-active .file-dir { color: inherit; opacity: 0.72; }
+.flag { font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--warn); flex-shrink: 0; }
+.flag.is-add { color: var(--plus-fg); }
+.file-row.is-active .flag { color: inherit; }
+
+/* Detail Header & Elastic Copy Morph */
+.detail-head {
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0;
+}
+.detail-title { font-family: var(--font-mono); font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-stat { font-family: var(--font-mono); font-size: 11.5px; font-variant-numeric: tabular-nums; display: inline-flex; gap: 6px; }
+.diff-stat .add { color: var(--plus-fg); }
+.diff-stat .del { color: var(--minus-fg); }
+.action-btn {
+  height: 28px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--card-bg);
+  font-size: 12px; font-weight: 500; color: var(--soft);
+}
+.action-btn:hover { color: var(--text); border-color: var(--line-strong); }
+.action-btn.is-done { color: var(--plus-fg); background: var(--plus-bg); border-color: color-mix(in srgb, var(--plus-fg), transparent 65%); }
+.icon-swap { position: relative; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; }
+.icon-swap .i-base, .icon-swap .i-done { position: absolute; transition: transform 220ms var(--ease-bounce), opacity 160ms var(--ease-smooth); }
+.icon-swap .i-done { opacity: 0; transform: scale(0.45) rotate(-18deg); }
+.is-done .icon-swap .i-base { opacity: 0; transform: scale(0.45) rotate(18deg); }
+.is-done .icon-swap .i-done { opacity: 1; transform: scale(1) rotate(0); }
+
+/* Diff / Code */
+.code-scroll { flex: 1 1 auto; overflow: auto; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; padding: 10px 0 24px; }
+.code-line { display: grid; grid-template-columns: 44px 44px 20px minmax(0, 1fr); padding: 0 18px 0 8px; white-space: pre; }
+.code-line.is-plain { grid-template-columns: 44px minmax(0, 1fr); }
+.code-line .ln { text-align: right; color: var(--muted); opacity: 0.7; padding-right: 10px; user-select: none; }
+.code-line .sg { text-align: center; user-select: none; }
+.code-line.is-hunk { background: var(--subtle); color: var(--soft); margin: 4px 0; }
+.code-line.is-add { background: var(--plus-bg); color: var(--plus-fg); }
+.code-line.is-del { background: var(--minus-bg); color: var(--minus-fg); }
+
+/* Sessions */
+.filter-row { display: flex; align-items: center; gap: 6px; padding: 10px; border-bottom: 1px solid var(--line); position: relative; }
+.filter-pop {
+  position: absolute; top: calc(100% + 4px); right: 10px; width: 224px; padding: 11px;
+  border-radius: 12px; background: var(--card-bg); box-shadow: var(--popover-shadow);
+  z-index: 40; display: flex; flex-direction: column; gap: 9px;
+  animation: pop-in 190ms var(--ease-bounce);
+}
+@keyframes pop-in { from { opacity: 0; transform: translateY(-5px) scale(0.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.pop-title { font-size: 11px; color: var(--muted); font-weight: 600; }
+.pop-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.pop-pill { height: 24px; padding: 0 9px; border-radius: 999px; background: var(--subtle); color: var(--soft); font-size: 11.5px; font-weight: 500; }
+.pop-pill.is-active { background: var(--accent); color: var(--accent-fg); }
+.active-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 7px 10px 0; }
+.chip { height: 22px; padding: 0 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11.5px; font-weight: 500; gap: 4px; }
+
+.session-item { width: 100%; flex-direction: column; align-items: flex-start; gap: 3px; padding: 9px 10px; border-radius: 9px; text-align: left; }
+.session-item:hover { background: var(--hover); }
+.session-item.is-active { background: var(--selected); color: var(--selected-fg); }
+.session-meta { width: 100%; display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.session-item.is-active .session-meta { color: inherit; opacity: 0.78; }
+.session-title { font-size: 12.5px; font-weight: 600; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.chat-scroll { flex: 1 1 auto; overflow-y: auto; }
+.chat-col { max-width: 740px; margin: 0 auto; padding: 24px 24px 16px; display: flex; flex-direction: column; gap: 18px; }
+.msg-user { align-self: flex-end; max-width: 76%; padding: 10px 14px; border-radius: 14px; background: var(--user-bubble); font-size: 13.5px; }
+.msg-ai { width: 100%; display: flex; flex-direction: column; gap: 9px; font-size: 13.5px; line-height: 1.6; }
+.msg-ai-label { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.md-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card-bg); }
+.md-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.md-table th, .md-table td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--line); }
+.md-table th { background: var(--subtle); font-weight: 600; }
+.md-table tr:last-child td { border-bottom: 0; }
+.md-table code { font-family: var(--font-mono); font-size: 11.5px; padding: 1px 5px; border-radius: 5px; background: var(--subtle); }
+.draft-wrap { padding: 12px 24px 18px; border-top: 1px solid var(--line); flex-shrink: 0; }
+.draft-box {
+  max-width: 740px; margin: 0 auto; display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px 8px 14px; border-radius: 13px; background: var(--card-bg); border: 1px solid var(--line-strong);
+}
+.draft-box input { flex: 1; border: 0; background: none; outline: none; font-size: 13px; }
+.send-btn { height: 30px; padding: 0 12px; border-radius: 9px; background: var(--accent); color: var(--accent-fg); font-size: 12.5px; font-weight: 600; }
+.send-btn:hover { background: var(--accent-hover); }
+
+/* Overview */
+.ov-scroll { flex: 1 1 auto; overflow-y: auto; padding: 28px 32px; }
+.ov-col { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+.ov-hero {
+  display: flex; align-items: center; justify-content: space-between; gap: 20px;
+  padding: 20px 24px; border-radius: 14px; background: var(--rail-bg); border: 1px solid var(--line);
+}
+.ov-hero h2 { margin: 0 0 6px; font-family: var(--font-display); font-size: 20px; letter-spacing: -0.02em; }
+.ov-hero p { margin: 0; font-size: 13px; color: var(--soft); }
+.src-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.src-pill { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; background: var(--card-bg); color: var(--soft); border: 1px solid var(--line); gap: 5px; }
+.src-pill.is-file { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+
+/* Animated 2-color line-art using Scheme B accent blue */
+.line-art { width: 152px; height: 74px; flex-shrink: 0; }
+.line-art .art-cable { stroke: var(--accent); stroke-width: 1.8; stroke-dasharray: 4 3; animation: dash-flow 3.4s linear infinite; }
+.line-art .art-node { fill: var(--accent); animation: node-pulse 2.4s ease-in-out infinite; transform-origin: 122px 39px; }
+.line-art .art-box { stroke: var(--soft); fill: var(--card-bg); stroke-width: 1.45; }
+.line-art .art-line { stroke: var(--muted); stroke-width: 1.4; opacity: 0.7; }
+@keyframes dash-flow { to { stroke-dashoffset: -14; } }
+@keyframes node-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.24); } }
+
+.ov-table { border-radius: 13px; background: var(--card-bg); border: 1px solid var(--line); overflow: hidden; }
+.ov-row { display: grid; grid-template-columns: 1.1fr 1.2fr 0.7fr auto; align-items: center; gap: 12px; padding: 13px 18px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.ov-row:last-child { border-bottom: 0; }
+.ov-row.is-head { font-size: 11.5px; color: var(--muted); font-weight: 600; background: var(--rail-bg); padding-top: 10px; padding-bottom: 10px; }
+.link-btn { color: var(--accent); font-weight: 600; font-size: 12.5px; }
+.link-btn:hover { text-decoration: underline; }
+
+/* Settings Detail */
+.settings-scroll { flex: 1 1 auto; overflow-y: auto; padding: 36px 40px; }
+.settings-col { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+.settings-col h2 { margin: 0 0 6px; font-family: var(--font-display); font-size: 24px; letter-spacing: -0.02em; }
+.settings-col .sub { margin: 0; color: var(--soft); font-size: 13.5px; }
+.settings-group-title { font-size: 12.5px; font-weight: 600; color: var(--soft); margin-bottom: 8px; }
+.settings-card { border-radius: 13px; border: 1px solid var(--line); background: var(--rail-bg); overflow: hidden; }
+.settings-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.settings-row:last-child { border-bottom: 0; }
+.settings-row strong { display: block; font-size: 13.5px; font-weight: 500; margin-bottom: 2px; }
+.settings-row span { font-size: 12px; color: var(--soft); }
+.toggle {
+  width: 38px; height: 22px; border-radius: 999px; background: var(--line-strong);
+  position: relative; padding: 2px; justify-content: flex-start; flex-shrink: 0;
+  transition: background 180ms var(--ease-smooth);
+}
+.toggle::after {
+  content: ""; width: 18px; height: 18px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 220ms var(--ease-bounce);
+}
+.toggle.is-on { background: var(--accent); }
+.toggle.is-on::after { transform: translateX(16px); }
+
+/* Toast */
+.toast {
+  position: absolute; bottom: 18px; left: 50%; transform: translate(-50%, 10px);
+  padding: 8px 14px; border-radius: 999px;
+  background: #1d1d1f; color: #f5f5f7; font-size: 12.5px; font-weight: 500;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+  opacity: 0; pointer-events: none; z-index: 90;
+  transition: opacity 180ms var(--ease-smooth), transform 220ms var(--ease-snappy);
+}
+:root[data-theme="dark"] .toast { background: #f5f5f7; color: #1d1d1f; }
+.toast.is-show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+
+  <!-- Outer minimal switcher bar -->
+  <div class="stage-bar">
+    <div class="stage-title">
+      <svg viewBox="0 0 20 20" width="15" height="15"><rect x="2.5" y="3.5" width="15" height="13" rx="3"/><path d="M7.5 3.5v13"/></svg>
+      <span>Mappo 融合版原型</span>
+      <span class="stage-sub">· 一体化分栏 + 纯图标导航 + 方案 B 配色 + 方案 A 细线图标与动效</span>
+    </div>
+    <div class="seg" id="theme-seg" role="tablist">
+      <div class="thumb"></div>
+      <button type="button" class="is-active" data-theme="light">浅色</button>
+      <button type="button" data-theme="dark">深色</button>
+    </div>
+  </div>
+
+  <!-- Simulated macOS Window -->
+  <div class="window">
+    <div class="progress-line" id="progress-line"></div>
+    <div class="accent-hairline"></div>
+
+    <!-- Persistent Left Sidebar -->
+    <aside class="sidebar" id="sidebar"></aside>
+
+    <!-- Main Right Floating Card -->
+    <section class="main-card" id="main-card"></section>
+
+    <div class="toast" id="toast" role="status"></div>
+  </div>
+
+<script>
+(() => {
+  "use strict";
+
+  const ICONS = {
+    search: '<svg viewBox="0 0 20 20" width="13.5" height="13.5"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 3.3 3.3"/></svg>',
+    plus: '<svg viewBox="0 0 20 20" width="14.5" height="14.5"><path d="M10 4.5v11M4.5 10h11"/></svg>',
+    refresh: '<svg viewBox="0 0 20 20" width="13.5" height="13.5"><path d="M16.2 10a6.2 6.2 0 1 1-1.8-4.4"/><path d="M16.2 3.8v3.4h-3.4"/></svg>',
+    folder: '<svg viewBox="0 0 20 20" width="14.5" height="14.5"><path d="M2.8 6.4A1.7 1.7 0 0 1 4.5 4.7h3.1l1.5 1.7h6.4a1.7 1.7 0 0 1 1.7 1.7v6a1.7 1.7 0 0 1-1.7 1.7H4.5a1.7 1.7 0 0 1-1.7-1.7z"/></svg>',
+    stack: '<svg viewBox="0 0 20 20" width="14.5" height="14.5"><path d="m10 3.5 6.8 3.6L10 10.7 3.2 7.1z"/><path d="m3.2 10.4 6.8 3.6 6.8-3.6M3.2 13.6l6.8 3.6 6.8-3.6"/></svg>',
+    gear: '<svg viewBox="0 0 20 20" width="15" height="15"><circle cx="10" cy="10" r="2.6"/><path d="M10 3v1.8M10 15.2V17M3 10h1.8M15.2 10H17M5 5l1.3 1.3M13.7 13.7 15 15M15 5l-1.3 1.3M6.3 13.7 5 15"/></svg>',
+    back: '<svg viewBox="0 0 20 20" width="14.5" height="14.5"><path d="m12 4.8-5.2 5.2L12 15.2"/></svg>',
+    fwd: '<svg viewBox="0 0 20 20" width="14.5" height="14.5"><path d="m8 4.8 5.2 5.2L8 15.2"/></svg>',
+    arrowLeft: '<svg viewBox="0 0 20 20" width="14.5" height="14.5"><path d="M15.5 10H4.8M9.2 5.5 4.8 10l4.4 4.5"/></svg>',
+    branch: '<svg viewBox="0 0 20 20" width="13.5" height="13.5"><circle cx="5.5" cy="4.5" r="2"/><circle cx="5.5" cy="15.5" r="2"/><circle cx="14.5" cy="7.5" r="2"/><path d="M5.5 6.5v7M14.5 9.5c0 2.6-2.8 3.2-9 3.2"/></svg>',
+    chat: '<svg viewBox="0 0 20 20" width="13.5" height="13.5"><path d="M3 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H8.5L4 17v-3.5H5a2 2 0 0 1-2-2z"/></svg>',
+    grid: '<svg viewBox="0 0 20 20" width="13.5" height="13.5"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg>',
+    doc: '<svg viewBox="0 0 20 20" width="13.5" height="13.5"><path d="M5.5 2.8h6l3.5 3.5v10.9a1.2 1.2 0 0 1-1.2 1.2H5.5a1.2 1.2 0 0 1-1.2-1.2V4a1.2 1.2 0 0 1 1.2-1.2z"/><path d="M11.5 2.8V6.5h3.5"/></svg>',
+    more: '<svg viewBox="0 0 20 20" width="14.5" height="14.5"><circle cx="4.5" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="15.5" cy="10" r="1.2" fill="currentColor" stroke="none"/></svg>',
+    copy: '<svg viewBox="0 0 20 20" width="13.5" height="13.5"><rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M4.8 13H4.5a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v.3"/></svg>',
+    check: '<svg viewBox="0 0 20 20" width="13.5" height="13.5"><path d="m4.5 10.5 3.5 3.5 7.5-8"/></svg>',
+    trash: '<svg viewBox="0 0 16 16" width="12.5" height="12.5"><path d="M3 4.5h10M6.2 4.5V3.2h3.6v1.3M5 4.5l.6 8.3h4.8l.6-8.3"/></svg>',
+    filter: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M2.5 4h11M4.5 8h7M6.5 12h3"/></svg>',
+    compose: '<svg viewBox="0 0 16 16" width="13.5" height="13.5"><path d="M9.5 3.2 12.8 6.5M3 13l.8-3.3L10.8 2.7l2.5 2.5-7 7z"/></svg>',
+    chevDown: '<svg viewBox="0 0 16 16" width="12" height="12"><path d="m4 6 4 4 4-4"/></svg>',
+    sun: '<svg viewBox="0 0 20 20" width="14.5" height="14.5"><circle cx="10" cy="10" r="3.2"/><path d="M10 2.8v1.6M10 15.6v1.6M2.8 10h1.6M15.6 10h1.6M4.9 4.9l1.1 1.1M14 14l1.1 1.1M15.1 4.9 14 6M6 14l-1.1 1.1"/></svg>',
+    shield: '<svg viewBox="0 0 20 20" width="14.5" height="14.5"><path d="M10 2.8 16 5.2v4.6c0 3.7-2.5 6.4-6 7.5-3.5-1.1-6-3.8-6-7.5V5.2z"/></svg>',
+    info: '<svg viewBox="0 0 20 20" width="14.5" height="14.5"><circle cx="10" cy="10" r="7"/><path d="M10 9v4.2"/><circle cx="10" cy="6.6" r="0.8" fill="currentColor" stroke="none"/></svg>',
+    sliders: '<svg viewBox="0 0 20 20" width="14.5" height="14.5"><path d="M3.5 6h9M15.5 6h1M3.5 10h3M9.5 10h7M3.5 14h10M16.5 14h0"/><circle cx="14" cy="6" r="1.5"/><circle cx="8" cy="10" r="1.5"/><circle cx="15" cy="14" r="1.5"/></svg>',
+    xmark: '<svg viewBox="0 0 12 12" width="10" height="10"><path d="m3 3 6 6M9 3 3 9"/></svg>',
+  };
+
+  const WORKSPACES = [
+    {
+      id: "storefront",
+      group: "multi",
+      name: "storefront",
+      roots: 2,
+      sources: ["Cursor 工作区", "Codex 项目"],
+      workspaceFile: "storefront.code-workspace",
+      repos: [
+        {
+          name: "web-app",
+          branch: "feat/cart",
+          missingWorktree: "checkout-exp",
+          files: [
+            {
+              id: "cart.ts", name: "cart.ts", dir: "src/store", flag: "M", add: 3, del: 1,
+              hunk: "@@ -18,6 +18,8 @@ export function calcTotal(items)",
+              lines: [
+                { o: 18, n: 18, t: " ", c: "  const subtotal = items.reduce((s, x) => s + x.price * x.qty, 0);" },
+                { o: 19, n: "", t: "-", c: "  return subtotal;" },
+                { o: "", n: 19, t: "+", c: "  const discount = subtotal >= 200 ? 20 : 0;" },
+                { o: "", n: 20, t: "+", c: "  return Math.max(0, subtotal - discount);" },
+                { o: 20, n: 21, t: " ", c: "}" },
+              ],
+            },
+            {
+              id: "cart.test.ts", name: "cart.test.ts", dir: "tests", flag: "U", add: 4, del: 0,
+              hunk: "@@ -0,0 +1,4 @@",
+              lines: [
+                { o: "", n: 1, t: "+", c: 'import { calcTotal } from "../src/store/cart";' },
+                { o: "", n: 2, t: "+", c: 'test("applies threshold discount", () => {' },
+                { o: "", n: 3, t: "+", c: "  expect(calcTotal([{ price: 120, qty: 2 }])).toBe(220);" },
+                { o: "", n: 4, t: "+", c: "});" },
+              ],
+            },
+          ],
+        },
+        { name: "api-core", branch: "main", files: [] },
+      ],
+    },
+    {
+      id: "shop-admin",
+      group: "multi",
+      name: "shop-admin",
+      roots: 3,
+      sources: ["Cursor 工作区"],
+      workspaceFile: "shop-admin.code-workspace",
+      repos: [
+        {
+          name: "admin-ui", branch: "fix/filters", files: [
+            {
+              id: "filters.ts", name: "filters.ts", dir: "src", flag: "M", add: 1, del: 1,
+              hunk: "@@ -9,3 +9,3 @@",
+              lines: [
+                { o: 9, n: "", t: "-", c: 'export const DEFAULT_SCOPE = "all";' },
+                { o: "", n: 9, t: "+", c: 'export const DEFAULT_SCOPE = "local";' },
+              ],
+            },
+          ],
+        },
+        { name: "admin-api", branch: "main", files: [] },
+      ],
+    },
+    {
+      id: "api-kit",
+      group: "single",
+      name: "api-kit",
+      roots: 1,
+      sources: ["Antigravity 项目"],
+      workspaceFile: null,
+      repos: [{ name: "api-kit", branch: "dev", files: [] }],
+    },
+    {
+      id: "notes-cli",
+      group: "single",
+      name: "notes-cli",
+      roots: 1,
+      sources: ["Claude 项目"],
+      workspaceFile: null,
+      repos: [{ name: "notes-cli", branch: "main", files: [] }],
+    },
+  ];
+
+  const SESSIONS = [
+    {
+      id: "s1", agent: "Cursor", date: "2026-12-22",
+      title: "购物车满减逻辑与测试补全",
+      user: "把满 200 减 20 的规则加到 calcTotal 里，再补个单测",
+      reply: "已更新 `src/store/cart.ts` 并补全单测，验证结果如下：",
+      table: [
+        ["文件", "变更", "状态"],
+        ["src/store/cart.ts", "+3 / -1", "已修改"],
+        ["tests/cart.test.ts", "+4 / -0", "新增"],
+      ],
+    },
+    {
+      id: "s2", agent: "Codex", date: "2026-12-21",
+      title: "清理失联 worktree 记录",
+      user: "checkout-exp 目录已经删了，变更页能不能只清这一条？",
+      reply: "可以，使用 `git worktree remove -- <path>` 只清理目标登记项：",
+      table: [
+        ["步骤", "操作", "结果"],
+        ["1. 校验", "确认目录已不存在", "通过"],
+        ["2. 清理", "移除目标登记项", "不影响其他树"],
+      ],
+    },
+  ];
+
+  const SAMPLE_FILES = [
+    { path: "src/store/cart.ts", lines: ["export interface CartItem {", "  price: number;", "  qty: number;", "}", "", "export function calcTotal(items: CartItem[]) {", "  const subtotal = items.reduce((s, x) => s + x.price * x.qty, 0);", "  const discount = subtotal >= 200 ? 20 : 0;", "  return Math.max(0, subtotal - discount);", "}"] },
+    { path: "tests/cart.test.ts", lines: ['import { calcTotal } from "../src/store/cart";', "", 'test("applies threshold discount", () => {', "  expect(calcTotal([{ price: 120, qty: 2 }])).toBe(220);", "});"] },
+    { path: "README.md", lines: ["# storefront", "", "本地示例工作区，用于预览 Mappo 融合版 UI 风格。"] },
+  ];
+
+  const state = {
+    theme: "light",
+    view: "changes",
+    wsId: "storefront",
+    wsQuery: "",
+    fileId: "cart.ts",
+    browseFile: "src/store/cart.ts",
+    sessionId: "s1",
+    sessionQuery: "",
+    sessionAgent: "all",
+    filterOpen: false,
+    removedMissing: new Set(),
+    showingSettings: false,
+    settingsSection: "general",
+    restoreLast: true,
+    watchChanges: true,
+    copied: false,
+    toastTimer: null,
+  };
+
+  const rootEl = document.documentElement;
+  const sidebarEl = document.getElementById("sidebar");
+  const mainCardEl = document.getElementById("main-card");
+  const progressLine = document.getElementById("progress-line");
+  const toastEl = document.getElementById("toast");
+
+  const currentWs = () => WORKSPACES.find((w) => w.id === state.wsId) || WORKSPACES[0];
+  const wsFiles = (ws = currentWs()) => ws.repos.flatMap((r) => r.files.map((f) => ({ repo: r, file: f })));
+  const currentEntry = () => {
+    const entries = wsFiles();
+    return entries.find((e) => e.file.id === state.fileId) || entries[0];
+  };
+
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("is-show");
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => toastEl.classList.remove("is-show"), 1800);
+  }
+
+  function moveThumb(seg) {
+    if (!seg) return;
+    const active = seg.querySelector("button.is-active");
+    const thumb = seg.querySelector(".thumb");
+    if (!active || !thumb) return;
+    thumb.style.width = active.offsetWidth + "px";
+    thumb.style.transform = `translateX(${active.offsetLeft}px)`;
+  }
+
+  function syncStageTheme() {
+    rootEl.dataset.theme = state.theme;
+    const seg = document.getElementById("theme-seg");
+    seg.querySelectorAll("button").forEach((b) => b.classList.toggle("is-active", b.dataset.theme === state.theme));
+    moveThumb(seg);
+  }
+
+  function renderSidebar() {
+    if (state.showingSettings) {
+      const items = [
+        { id: "general", label: "常规", icon: ICONS.sliders },
+        { id: "appearance", label: "外观", icon: ICONS.sun },
+        { id: "privacy", label: "隐私与存储", icon: ICONS.shield },
+        { id: "about", label: "关于", icon: ICONS.info },
+      ];
+      sidebarEl.innerHTML = `
+        <div class="sidebar-chrome"><span class="lights"><i class="l-red"></i><i class="l-yel"></i><i class="l-grn"></i></span></div>
+        <button type="button" class="settings-back" data-action="close-settings">${ICONS.arrowLeft}<span>返回应用</span></button>
+        <div class="sidebar-list" style="gap:3px;padding-top:6px">
+          <div class="ws-group-title">应用设置</div>
+          ${items.map((it) => `
+            <button type="button" class="settings-nav-item${state.settingsSection === it.id ? " is-active" : ""}" data-action="settings-tab" data-tab="${it.id}">
+              ${it.icon}<span>${it.label}</span>
+            </button>`).join("")}
+        </div>`;
+      return;
+    }
+
+    const q = state.wsQuery.trim().toLowerCase();
+    const filtered = WORKSPACES.filter((w) => !q || w.name.toLowerCase().includes(q));
+    const renderGroup = (title, list) => !list.length ? "" : `
+      <div>
+        <div class="ws-group-title">${title} · ${list.length}</div>
+        ${list.map((w) => `
+          <button type="button" class="ws-item${w.id === state.wsId ? " is-active" : ""}" data-action="pick-ws" data-ws="${w.id}">
+            <span class="ws-item-left">${w.roots > 1 ? ICONS.stack : ICONS.folder}<span class="ws-item-name">${w.name}</span></span>
+            <span class="ws-count">${w.roots}</span>
+          </button>`).join("")}
+      </div>`;
+
+    sidebarEl.innerHTML = `
+      <div class="sidebar-chrome">
+        <span class="lights"><i class="l-red"></i><i class="l-yel"></i><i class="l-grn"></i></span>
+        <span style="font-size:11px;font-weight:600;color:var(--muted);letter-spacing:0.02em">MAPPO</span>
+      </div>
+      <div class="sidebar-search-row">
+        <div class="search-box">
+          ${ICONS.search}
+          <input type="text" id="ws-search" placeholder="搜索工作区" value="${state.wsQuery}">
+          ${state.wsQuery ? "" : '<span class="kbd">⌘K</span>'}
+        </div>
+        <button type="button" class="icon-btn" data-action="import-ws" data-tip="导入工作区">${ICONS.plus}</button>
+        <button type="button" class="icon-btn js-refresh-btn" data-action="refresh" data-tip="重新扫描">${ICONS.refresh}</button>
+      </div>
+      <div class="sidebar-list">
+        ${renderGroup("多目录", filtered.filter((w) => w.group === "multi"))}
+        ${renderGroup("单目录", filtered.filter((w) => w.group === "single"))}
+        ${!filtered.length ? '<div style="padding:18px;text-align:center;color:var(--muted);font-size:12px">未找到工作区</div>' : ""}
+      </div>
+      <div class="sidebar-footer">
+        <button type="button" class="footer-btn" data-action="open-settings">${ICONS.gear}<span>设置</span></button>
+      </div>`;
+
+    const wsInput = document.getElementById("ws-search");
+    if (wsInput) {
+      wsInput.addEventListener("input", (e) => {
+        state.wsQuery = e.target.value;
+        const pos = e.target.selectionStart;
+        renderSidebar();
+        const next = document.getElementById("ws-search");
+        if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+      });
+    }
+  }
+
+  function renderMainHeader() {
+    const ws = currentWs();
+    const changeCount = wsFiles(ws).length;
+    return `
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="nav-arrows">
+            <button type="button" class="icon-btn" disabled data-tip="后退">${ICONS.back}</button>
+            <button type="button" class="icon-btn" disabled data-tip="前进">${ICONS.fwd}</button>
+          </div>
+          <span class="ws-title">${ws.name}</span>
+          <nav class="view-seg" id="view-seg" role="tablist" aria-label="主视图切换">
+            <div class="thumb"></div>
+            <button type="button" class="${state.view === "changes" ? "is-active" : ""}" data-view="changes" data-tip="变更 (${changeCount})" aria-label="变更">${ICONS.branch}${changeCount > 0 ? `<span class="tab-badge">${changeCount}</span>` : ""}</button>
+            <button type="button" class="${state.view === "sessions" ? "is-active" : ""}" data-view="sessions" data-tip="会话" aria-label="会话">${ICONS.chat}</button>
+            <button type="button" class="${state.view === "overview" ? "is-active" : ""}" data-view="overview" data-tip="概览" aria-label="概览">${ICONS.grid}</button>
+            <button type="button" class="${state.view === "files" ? "is-active" : ""}" data-view="files" data-tip="文件" aria-label="文件">${ICONS.doc}</button>
+          </nav>
+        </div>
+
+        <div class="topbar-right">
+          <div class="agent-stack">
+            <button type="button" class="agent-avatar" data-action="open-agent" data-agent="Cursor" data-tip="用 Cursor 打开"><span class="ag-glyph ag-cursor">C</span></button>
+            <button type="button" class="agent-avatar" data-action="open-agent" data-agent="Codex" data-tip="用 Codex 打开"><span class="ag-glyph ag-codex">X</span></button>
+            <button type="button" class="agent-avatar" data-action="open-agent" data-agent="Antigravity IDE" data-tip="用 Antigravity IDE 打开"><span class="ag-glyph ag-anti">A</span></button>
+          </div>
+          <span class="hairline-v"></span>
+          <button type="button" class="icon-btn" data-action="more-ws" data-tip="更多工作区操作">${ICONS.more}</button>
+          <button type="button" class="icon-btn js-refresh-btn" data-action="refresh" data-tip="刷新当前工作区">${ICONS.refresh}</button>
+        </div>
+      </header>`;
+  }
+
+  function renderMainBody() {
+    const ws = currentWs();
+
+    if (state.view === "changes") {
+      const reposHtml = ws.repos.map((r) => {
+        const missingVisible = r.missingWorktree && !state.removedMissing.has(ws.id + ":" + r.missingWorktree);
+        const missingRow = missingVisible ? `
+          <div class="branch-row">
+            <span style="display:inline-flex;align-items:center;gap:5px;min-width:0">
+              <span class="wt-badge">工作树</span>
+              <span class="wt-name">${r.missingWorktree}</span>
+            </span>
+            <span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">
+              <span style="font-size:11px;color:var(--warn);font-weight:500">已失联</span>
+              <button type="button" class="trash-btn" data-action="remove-wt" data-key="${ws.id}:${r.missingWorktree}" data-tip="移除失联工作树记录">${ICONS.trash}</button>
+            </span>
+          </div>` : "";
+        const filesHtml = r.files.map((f) => `
+          <button type="button" class="file-row${f.id === state.fileId ? " is-active" : ""}" data-action="pick-file" data-file="${f.id}">
+            <span class="file-left"><span>${f.name}</span><span class="file-dir">${f.dir}</span></span>
+            <span class="flag${f.flag === "U" ? " is-add" : ""}">${f.flag}</span>
+          </button>`).join("");
+        return `
+          <div class="repo-block">
+            <div class="repo-head">
+              <span style="display:inline-flex;align-items:center;gap:6px">${ICONS.chevDown}<span>${r.name}</span></span>
+              <span class="repo-badge">${r.files.length}</span>
+            </div>
+            ${missingRow}
+            <div class="branch-row">
+              <span class="branch-pill">${r.branch}</span>
+              <span style="color:var(--muted);font-variant-numeric:tabular-nums">${r.files.length}</span>
+            </div>
+            ${filesHtml}
+          </div>`;
+      }).join("");
+
+      const entry = currentEntry();
+      const diffHtml = entry ? `
+        <div class="detail-head">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+            <span class="branch-pill">${entry.repo.branch}</span>
+            <span class="detail-title">${entry.file.dir}/${entry.file.name}</span>
+            <span class="diff-stat"><span class="add">+${entry.file.add}</span><span class="del">−${entry.file.del}</span></span>
+          </div>
+          <button type="button" class="action-btn${state.copied ? " is-done" : ""}" data-action="copy-path">
+            <span class="icon-swap"><span class="i-base">${ICONS.copy}</span><span class="i-done">${ICONS.check}</span></span>
+            <span>${state.copied ? "已复制" : "复制路径"}</span>
+          </button>
+        </div>
+        <div class="code-scroll view-fade">
+          <div class="code-line is-hunk"><span class="ln"></span><span class="ln"></span><span class="sg"></span><span>${entry.file.hunk}</span></div>
+          ${entry.file.lines.map((l) => `
+            <div class="code-line${l.t === "+" ? " is-add" : l.t === "-" ? " is-del" : ""}">
+              <span class="ln">${l.o}</span><span class="ln">${l.n}</span><span class="sg">${l.t}</span><span>${l.c.replace(/</g, "&lt;")}</span>
+            </div>`).join("")}
+        </div>`
+        : `<div style="flex:1;display:grid;place-items:center;color:var(--muted)">当前工作区暂无变更</div>`;
+
+      return `
+        <div class="split-view">
+          <div class="mid-pane">
+            <div class="mid-head"><strong>全部目录</strong><span style="color:var(--muted)">${ws.repos.length} 个仓库</span></div>
+            <div class="mid-body">${reposHtml}</div>
+            <div class="mid-footer">
+              <span class="status-row"><span class="live-dot"></span><span>监听中</span></span>
+              <span style="font-variant-numeric:tabular-nums">42 ms</span>
+            </div>
+          </div>
+          <div class="detail-pane">${diffHtml}</div>
+        </div>`;
+    }
+
+    if (state.view === "sessions") {
+      const filtered = SESSIONS.filter((s) =>
+        (state.sessionAgent === "all" || s.agent === state.sessionAgent) &&
+        (!state.sessionQuery || s.title.toLowerCase().includes(state.sessionQuery.toLowerCase()))
+      );
+      const active = SESSIONS.find((s) => s.id === state.sessionId) || SESSIONS[0];
+      const tableHtml = active.table.map((row, idx) =>
+        `<tr>${row.map((c) => idx === 0 ? `<th>${c}</th>` : `<td>${c.replace(/`([^`]+)`/g, "<code>$1</code>")}</td>`).join("")}</tr>`
+      ).join("");
+      const popHtml = state.filterOpen ? `
+        <div class="filter-pop" id="filter-pop">
+          <div class="pop-title">应用</div>
+          <div class="pop-pills">
+            ${["all", "Cursor", "Codex"].map((a) => `
+              <button type="button" class="pop-pill${state.sessionAgent === a ? " is-active" : ""}" data-action="filter-agent" data-agent="${a}">${a === "all" ? "全部" : a}</button>
+            `).join("")}
+          </div>
+        </div>` : "";
+      const chipsHtml = state.sessionAgent !== "all" ? `
+        <div class="active-chips">
+          <button type="button" class="chip" data-action="filter-agent" data-agent="all">${state.sessionAgent} ${ICONS.xmark}</button>
+        </div>` : "";
+
+      return `
+        <div class="split-view">
+          <div class="mid-pane">
+            <div class="filter-row">
+              <div class="search-box">
+                ${ICONS.search}
+                <input type="text" id="sess-search" placeholder="搜索会话" value="${state.sessionQuery}">
+              </div>
+              <button type="button" class="icon-btn${state.sessionAgent !== "all" ? " is-active" : ""}" data-action="toggle-filter" data-tip="筛选会话">${ICONS.filter}</button>
+              <button type="button" class="icon-btn" data-action="new-session" data-tip="新会话">${ICONS.compose}</button>
+              ${popHtml}
+            </div>
+            ${chipsHtml}
+            <div class="mid-body">
+              ${filtered.map((s) => `
+                <button type="button" class="session-item${s.id === active.id ? " is-active" : ""}" data-action="pick-session" data-id="${s.id}">
+                  <span class="session-meta"><span>${s.agent}</span><span>${s.date}</span></span>
+                  <span class="session-title">${s.title}</span>
+                </button>`).join("") || '<div style="padding:18px;text-align:center;color:var(--muted);font-size:12px">无匹配会话</div>'}
+            </div>
+            <div class="mid-footer"><span>${filtered.length} 条会话</span><span>按需只读</span></div>
+          </div>
+          <div class="detail-pane">
+            <div class="detail-head">
+              <div style="display:flex;align-items:center;gap:9px;min-width:0">
+                <span class="ag-glyph ${active.agent === "Cursor" ? "ag-cursor" : "ag-codex"}" style="width:18px;height:18px;border-radius:5px;font-size:10px">${active.agent === "Cursor" ? "C" : "X"}</span>
+                <span class="detail-title" style="font-family:var(--font-sans)">${active.title}</span>
+              </div>
+              <button type="button" class="action-btn" data-action="open-agent" data-agent="${active.agent}">打开 ${active.agent}</button>
+            </div>
+            <div class="chat-scroll view-fade">
+              <div class="chat-col">
+                <div class="msg-user">${active.user}</div>
+                <div class="msg-ai">
+                  <div class="msg-ai-label">${active.agent}</div>
+                  <div>${active.reply.replace(/`([^`]+)`/g, "<code>$1</code>")}</div>
+                  <div class="md-table-wrap"><table class="md-table">${tableHtml}</table></div>
+                </div>
+              </div>
+            </div>
+            <div class="draft-wrap">
+              <form class="draft-box" id="draft-form">
+                <input type="text" placeholder="写下草稿，在 ${active.agent} 中粘贴并发送…" autocomplete="off">
+                <button type="submit" class="send-btn">复制并打开</button>
+              </form>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    if (state.view === "overview") {
+      return `
+        <div class="ov-scroll view-fade">
+          <div class="ov-col">
+            <div class="ov-hero">
+              <div>
+                <h2>工作区概览</h2>
+                <p>${ws.name} · ${ws.roots} 个目录 · ${ws.repos.length} 个仓库</p>
+                <div class="src-pills">
+                  ${ws.sources.map((s) => `<span class="src-pill">${s}</span>`).join("")}
+                  ${ws.workspaceFile ? `<button type="button" class="src-pill is-file" data-action="reveal-ws">${ICONS.doc}<span>${ws.workspaceFile}</span></button>` : ""}
+                </div>
+              </div>
+              <svg class="line-art" viewBox="0 0 152 74" aria-hidden="true">
+                <rect class="art-box" x="12" y="18" width="52" height="36" rx="5"/>
+                <path class="art-line" d="M22 30h24M22 38h18M22 46h28"/>
+                <path class="art-line" d="M6 58h64"/>
+                <path class="art-cable" d="M64 36 C 82 36, 84 39, 100 39" fill="none"/>
+                <rect class="art-box" x="100" y="24" width="42" height="30" rx="8"/>
+                <circle class="art-node" cx="122" cy="39" r="3.5"/>
+              </svg>
+            </div>
+            <div class="ov-table">
+              <div class="ov-row is-head"><span>目录</span><span>当前分支</span><span>仓库变更</span><span>操作</span></div>
+              ${ws.repos.map((r) => `
+                <div class="ov-row">
+                  <strong>${r.name}</strong>
+                  <span><span class="branch-pill">${r.branch}</span></span>
+                  <span style="color:var(--soft);font-variant-numeric:tabular-nums">${r.files.length} 项</span>
+                  <button type="button" class="link-btn" data-view="changes">${r.files.length > 0 ? "查看变更 →" : "干净"}</button>
+                </div>`).join("")}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    // Files view
+    const activeFile = SAMPLE_FILES.find((f) => f.path === state.browseFile) || SAMPLE_FILES[0];
+    return `
+      <div class="split-view">
+        <div class="mid-pane">
+          <div class="mid-head"><strong>${ws.repos[0]?.name || ws.name}</strong><span class="branch-pill">${ws.repos[0]?.branch || "main"}</span></div>
+          <div class="mid-body">
+            ${SAMPLE_FILES.map((f) => `
+              <button type="button" class="file-row${f.path === activeFile.path ? " is-active" : ""}" style="padding-left:12px" data-action="pick-browse-file" data-path="${f.path}">
+                <span class="file-left">${ICONS.doc}<span>${f.path}</span></span>
+              </button>`).join("")}
+          </div>
+        </div>
+        <div class="detail-pane">
+          <div class="detail-head">
+            <span class="detail-title">${activeFile.path}</span>
+            <button type="button" class="action-btn${state.copied ? " is-done" : ""}" data-action="copy-path">
+              <span class="icon-swap"><span class="i-base">${ICONS.copy}</span><span class="i-done">${ICONS.check}</span></span>
+              <span>${state.copied ? "已复制" : "复制路径"}</span>
+            </button>
+          </div>
+          <div class="code-scroll view-fade">
+            ${activeFile.lines.map((line, i) => `<div class="code-line is-plain"><span class="ln">${i + 1}</span><span>${line.replace(/</g, "&lt;")}</span></div>`).join("")}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderSettingsMain() {
+    const map = {
+      general: {
+        title: "常规", sub: "设置启动偏好与文件变更监听",
+        body: `
+          <div class="settings-group-title">行为</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div><strong>启动时恢复上次工作区</strong><span>打开应用时定位到上次浏览的项目</span></div>
+              <button type="button" class="toggle${state.restoreLast ? " is-on" : ""}" data-action="toggle-pref" data-key="restoreLast"></button>
+            </div>
+            <div class="settings-row">
+              <div><strong>自动监听文件变更</strong><span>关闭后仅在手动刷新时更新 Git 状态</span></div>
+              <button type="button" class="toggle${state.watchChanges ? " is-on" : ""}" data-action="toggle-pref" data-key="watchChanges"></button>
+            </div>
+          </div>`,
+      },
+      appearance: {
+        title: "外观", sub: "使用方案 B 冷中性配色与方案 A 轻盈动效",
+        body: `
+          <div class="settings-group-title">主题</div>
+          <div class="settings-card">
+            <div class="settings-row">
+              <div><strong>外观模式</strong><span>实时切换浅色 / 深色</span></div>
+              <div class="seg" id="settings-theme-seg">
+                <div class="thumb"></div>
+                <button type="button" class="${state.theme === "light" ? "is-active" : ""}" data-theme="light">浅色</button>
+                <button type="button" class="${state.theme === "dark" ? "is-active" : ""}" data-theme="dark">深色</button>
+              </div>
+            </div>
+          </div>`,
+      },
+      privacy: {
+        title: "隐私与存储", sub: "纯本地只读运行边界",
+        body: `
+          <div class="settings-card">
+            <div class="settings-row">
+              <div><strong>不发起外网请求</strong><span>所有会话均按需只读解析，正文不落盘</span></div>
+              <span style="font-size:12px;color:var(--ok);font-weight:600;padding:3px 9px;border-radius:999px;background:var(--ok-bg)">已启用</span>
+            </div>
+          </div>`,
+      },
+      about: {
+        title: "关于", sub: "Mappo macOS 工作台原型",
+        body: `
+          <div class="settings-card">
+            <div class="settings-row">
+              <div><strong>Mappo</strong><span>版本 0.1.0 · 融合方案（现布局 + B 配色 + A 动效与图标）</span></div>
+            </div>
+          </div>`,
+      },
+    };
+    const s = map[state.settingsSection] || map.general;
+    return `
+      <div class="settings-scroll view-fade">
+        <div class="settings-col">
+          <div><h2>${s.title}</h2><p class="sub">${s.sub}</p></div>
+          <div>${s.body}</div>
+        </div>
+      </div>`;
+  }
+
+  function renderMain() {
+    if (state.showingSettings) {
+      mainCardEl.innerHTML = renderSettingsMain();
+      requestAnimationFrame(() => moveThumb(document.getElementById("settings-theme-seg")));
+      return;
+    }
+    mainCardEl.innerHTML = renderMainHeader() + `<div class="content-slot">${renderMainBody()}</div>`;
+    requestAnimationFrame(() => moveThumb(document.getElementById("view-seg")));
+
+    const sessInput = document.getElementById("sess-search");
+    if (sessInput) {
+      sessInput.addEventListener("input", (e) => {
+        state.sessionQuery = e.target.value;
+        const pos = e.target.selectionStart;
+        renderMain();
+        const next = document.getElementById("sess-search");
+        if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+      });
+    }
+    const draftForm = document.getElementById("draft-form");
+    if (draftForm) {
+      draftForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        toast("已复制草稿并模拟打开目标应用");
+      });
+    }
+  }
+
+  function renderAll() {
+    syncStageTheme();
+    renderSidebar();
+    renderMain();
+  }
+
+  document.addEventListener("click", (e) => {
+    const themeBtn = e.target.closest("[data-theme]");
+    if (themeBtn) {
+      state.theme = themeBtn.dataset.theme;
+      syncStageTheme();
+      if (state.showingSettings) renderMain();
+      return;
+    }
+    const viewBtn = e.target.closest("[data-view]");
+    if (viewBtn) {
+      state.view = viewBtn.dataset.view;
+      state.filterOpen = false;
+      renderMain();
+      return;
+    }
+    const act = e.target.closest("[data-action]");
+    if (!act) {
+      if (state.filterOpen && !e.target.closest("#filter-pop")) {
+        state.filterOpen = false;
+        renderMain();
+      }
+      return;
+    }
+    const a = act.dataset.action;
+    if (a === "pick-ws") {
+      state.wsId = act.dataset.ws;
+      state.fileId = wsFiles()[0]?.file.id || "";
+      renderAll();
+    } else if (a === "pick-file") {
+      state.fileId = act.dataset.file;
+      renderMain();
+    } else if (a === "pick-browse-file") {
+      state.browseFile = act.dataset.path;
+      renderMain();
+    } else if (a === "pick-session") {
+      state.sessionId = act.dataset.id;
+      renderMain();
+    } else if (a === "toggle-filter") {
+      state.filterOpen = !state.filterOpen;
+      renderMain();
+    } else if (a === "filter-agent") {
+      state.sessionAgent = act.dataset.agent;
+      state.filterOpen = false;
+      renderMain();
+    } else if (a === "remove-wt") {
+      const key = act.dataset.key;
+      const row = act.closest(".branch-row");
+      if (row) {
+        row.classList.add("is-removing");
+        setTimeout(() => { state.removedMissing.add(key); renderMain(); }, 220);
+      }
+      toast("已移除失联工作树记录（刷新可演示恢复）");
+    } else if (a === "copy-path") {
+      state.copied = true;
+      act.classList.add("is-done");
+      act.querySelector("span:last-child").textContent = "已复制";
+      toast("已复制路径");
+      setTimeout(() => {
+        state.copied = false;
+        if (act.isConnected) {
+          act.classList.remove("is-done");
+          act.querySelector("span:last-child").textContent = "复制路径";
+        }
+      }, 1500);
+    } else if (a === "open-settings") {
+      state.showingSettings = true;
+      renderAll();
+    } else if (a === "close-settings") {
+      state.showingSettings = false;
+      renderAll();
+    } else if (a === "settings-tab") {
+      state.settingsSection = act.dataset.tab;
+      renderAll();
+    } else if (a === "toggle-pref") {
+      state[act.dataset.key] = !state[act.dataset.key];
+      act.classList.toggle("is-on", state[act.dataset.key]);
+      toast("已更新偏好设置");
+    } else if (a === "refresh") {
+      progressLine.classList.add("is-active");
+      document.querySelectorAll(".js-refresh-btn").forEach((b) => b.classList.add("is-spinning"));
+      setTimeout(() => {
+        state.removedMissing.clear();
+        progressLine.classList.remove("is-active");
+        document.querySelectorAll(".js-refresh-btn").forEach((b) => b.classList.remove("is-spinning"));
+        renderMain();
+        toast("已刷新工作区");
+      }, 850);
+    } else if (a === "import-ws") {
+      toast("打开导入工作区菜单");
+    } else if (a === "more-ws") {
+      toast("在访达中显示 / 复制路径 / 编辑工作区");
+    } else if (a === "reveal-ws") {
+      toast("在访达中定位 .code-workspace 文件");
+    } else if (a === "open-agent") {
+      toast(`模拟打开 ${act.dataset.agent}`);
+    } else if (a === "new-session") {
+      toast("打开新会话草稿");
+    }
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (state.showingSettings) { state.showingSettings = false; renderAll(); }
+      requestAnimationFrame(() => document.getElementById("ws-search")?.focus());
+    } else if (e.key === "Escape" && state.showingSettings) {
+      state.showingSettings = false;
+      renderAll();
+    }
+  });
+  window.addEventListener("resize", () => {
+    moveThumb(document.getElementById("theme-seg"));
+    moveThumb(document.getElementById("view-seg"));
+    moveThumb(document.getElementById("settings-theme-seg"));
+  });
+
+  renderAll();
+  requestAnimationFrame(() => {
+    moveThumb(document.getElementById("theme-seg"));
+    moveThumb(document.getElementById("view-seg"));
+  });
+})();
+</script>
+</body>
+</html>

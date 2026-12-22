@@ -251,20 +251,22 @@ mappo web --port 4318 --no-open
 
 ## 开发与测试
 
-### macOS 原生原型
+### 跨平台桌面工作台
 
-在 macOS 14 及以上安装 Xcode 和命令行开发工具后，运行 `python3 -B scripts/build_macos.py`，再用 `open dist/Mappo.app` 启动。扫描和会话读取使用开发工具提供的 Python。详见[构建与性能复测](docs/macos-architecture.md)。
+桌面工作台使用 Tauri 2、Rust 和 Vue 3，位于 `apps/desktop/`。macOS 支持自动发现和会话读取，可在首次启动时导入 Swift 版的工作区和偏好。Windows 和 Linux 可从手动选择目录开始，尚待实机验证。
 
-从侧栏导入、合并和保存多目录工作区。默认「变更」按仓库和工作树展示未提交的 Diff，用 J / K 切换。「会话」可按目录查看 Cursor、Codex 和 Antigravity 的本机历史，复制上下文或草稿后到原应用发送。「概览」列出当前分支，「文件」每次浏览一个目录。Cursor 和 Antigravity IDE 可通过生成的工作区文件打开多个目录，Codex 从中选择一个目录。
+从侧栏导入、合并和保存多目录工作区。默认「变更」按仓库和工作树展示未提交的 Diff，用 J / K 切换。「会话」可按目录查看 Cursor、Codex 和 Antigravity 的本机历史，复制上下文或草稿后到原应用发送。「概览」列出当前分支，「文件」每次浏览一个目录。Cursor 和 Antigravity IDE 可通过已有或新生成的工作区文件打开多个目录，Codex 从中选择一个目录。
 
-### 单元测试
+### Agent 开发与验证
+
+从 [AGENTS.md](AGENTS.md) 按任务找到[工作区](specs/workspace.md)、[桌面](specs/desktop.md)或[核心规格](specs/core.md)，依照其中的验收场景开发。工程分层见[架构](docs/architecture.md)，依赖、应用打包和性能验证见[桌面开发](docs/desktop.md)。
+
+在仓库根目录运行以下命令。仅涉及文档、核心或桌面时可分别指定 `docs`、`core`、`desktop`。
 
 ```sh
-python3 -B -m unittest -v
-swift test --package-path apps/macos
+python3 -B scripts/check.py --plan
+python3 -B scripts/check.py
 ```
-
-目录分层与新适配器开发方式见 [docs/architecture.md](docs/architecture.md)。
 
 ## 许可证
 

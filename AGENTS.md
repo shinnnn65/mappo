@@ -1,55 +1,45 @@
-# AGENTS.md
+# Mappo 开发入口
 
-在 `mappo` 仓库中工作的 Coding Agent 工程规范。目录结构与模块职责见 `docs/architecture.md`。
+Mappo 在本机统一组织多目录工作区、审查各工作树的变更、阅读会话并回到原 GUI。桌面主线为 Tauri 2 + Rust + Vue 3。CLI、Web、Agent Skill 共用 Python 核心。项目以中文为主。
 
-## 核心不变量（硬性约束）
+## 接手任务
 
-1. **零外部依赖**
-   - `src/mappo/` 下只允许使用 **Python 3.9+ 标准库**，禁止引入第三方 PyPI 依赖。
-   - `apps/web/` 下为纯 HTML、CSS 与原生 JS，**无构建步骤、无打包器**。
-   - 必须同时兼容源码直接运行（`./mappo`）与单文件 zipapp 分发（`dist/mappo.pyz`）。
+1. 核对用户目标、当前分支与已有修改，运行 `git status --short --branch`、`git log -3 --oneline`。沿用户实际入口定位代码，保留其他人的工作。
+2. 按表读取相关规格和[工程架构](docs/architecture.md)。用场景编号定位可观察行为、数据边界和验收方法。范围跨模块时跟到调用方和存储层。
+3. 修复缺陷先复现，已有用例漏掉时补回归。新增或改变行为时，在对应规格中同步场景、预期和验证入口。重构沿用原验收条件。讨论稿和执行记录留在会话里。
+4. 执行对应检查并走查受影响的实际入口。交付时给出变更、验证证据与尚未实测的场景。跨 Agent 接手时附分支、提交或未提交范围和复现命令。
 
-2. **严格的单向分层依赖**
-   - `core/` 与 `providers/` **严禁**导入 `host/` 或 `storage/`。
-   - `providers/` 只能依赖 `core/` 与 `providers/registry.py`。
-   - `sessions/` 保持只读、按需解析，**严禁将聊天正文持久化写入 `index.sqlite`**。
-   - `apps/web/` 只能通过本地 HTTP JSON 接口与 `src/mappo/host/web_server.py` 通信。
+## 任务路由
 
-3. **只读 WAL 安全 SQLite 与本地隐私边界**
-   - 读取第三方 Agent 的 SQLite 数据库时，必须统一使用 `mappo.core.io.query()`（只读、WAL 安全，禁止在第三方应用目录留下 `-wal`/`-shm` 临时文件）。
-   - 禁止发起任何外网请求或遥测上报。
-   - Web 服务仅绑定 `127.0.0.1`；所有变更接口（`POST`/`PATCH`/`DELETE`）必须经过 `_check_mutation_guard()` 校验（`Host`、`Origin` 与单次会话 `X-Mappo-Token`）。
+| 用户场景 | 规格 | 优先查看 | 检查范围 |
+| --- | --- | --- | --- |
+| 目录身份、导入、合并、偏好迁移 | [WS](specs/workspace.md) | `apps/desktop/bridge/`、`src-tauri/src/library.rs`、`src/workbench.ts` | desktop |
+| 工作树、Diff、监听、文件、安全预览 | [GIT / FILE](specs/desktop.md) | 桌面 `git.rs`、`watch.rs`、`files.rs`、`Changes.vue`、`Preview.vue` | desktop |
+| 导航、视觉、设置、会话接力和 GUI 启动 | [UI / CHAT / OPEN](specs/desktop.md) | 桌面 `src/`、`bridge.ts`、`src-tauri/src/main.rs`、`launch.rs` | desktop |
+| 扫描、适配器、会话解析、跨端字段 | [SCAN / SESSION](specs/core.md) 和 [WS](specs/workspace.md) | `src/mappo/{core,providers,sessions}/`、桌面发现桥 | all |
+| CLI、索引、Web、清理、单文件分发 | [WEB / CLEAN / DIST](specs/core.md) | `src/mappo/{cli.py,storage,host}/`、`apps/web/`、`scripts/build_release.py` | core |
+| 文档与规格 | 以上对应场景 | 双语 README、`docs/`、`specs/`、`skills/mappo/SKILL.md` | docs |
 
-4. **只做安全清理（严禁 `rm -rf`）**
-   - 所有清理删除动作必须通过严格路径校验（`validate_artifact_target` / `validate_project_trash_target`：拒绝软链接、主目录/系统路径及白名单外目录），并统一通过 `move_to_trash` 移入系统废纸篓。
+## 工程约束
 
-5. **开源脱敏边界**
-   - 严禁在代码、测试、文档、截图中提交公司内部工具名、内网域名、真实个人用户名或专有仓库名。
-   - 私有/内部工具只能配置在用户本机的 `~/.config/mappo/custom_tools.json`（`MAPPO_CUSTOM_TOOLS`），不得写入 `src/mappo/providers/registry.py`。
-   - 所有单元测试必须使用隔离临时目录与脱敏 fixture。
+- `src/mappo/` 仅用 Python 3.9+ 标准库。`apps/web/` 使用原生 HTML、CSS、JS，无构建步骤，只通过本地 HTTP JSON 与 `host/web_server.py` 通信。同时支持 `./mappo` 和 `dist/mappo.pyz`。
+- `core/` 与 `providers/` 禁止依赖 `host/` 或 `storage/`。Provider 业务依赖限于 `core/` 和 `providers/registry.py`。新增适配器按[注册步骤](docs/architecture.md)接入，并在 `tests/test_scanner.py` 添加临时样本。
+- 桌面依赖限定在 `apps/desktop/`，同步 npm 与 Cargo 锁文件。界面经 `bridge.ts` 调用 Rust，在主进程核验目标、限制 IO 和子进程，异步返回时核对当前选择。交互与性能检查见[桌面开发](docs/desktop.md)。
+- 第三方数据库统一走 `mappo.core.io.query()`，只读且 WAL 安全，禁止留下 WAL/SHM。会话正文按需加载，严禁写入 `index.sqlite` 或日志。应用和测试禁止外网请求及遥测。
+- Web 仅监听 `127.0.0.1`，变更接口必须经 `_check_mutation_guard()` 校验 Host、Origin 与单次会话令牌。新增 Web 资源须注册路由、打入 `mappo/_web_assets/`，在 `tests/test_web.py` 验证源码和 zipapp 两种模式。
+- 清理前按类型调用 `validate_artifact_target` 或 `validate_project_trash_target`，拒绝软链接、主目录、系统路径和白名单外目标。只允许 `move_to_trash`，严禁 `rm -rf`。
+- 测试使用隔离临时目录与脱敏 fixture。代码、文档、测试和截图禁止出现内部工具、内网域名、个人用户名和专有仓库。私有工具只放本机 `~/.config/mappo/custom_tools.json` 或 `MAPPO_CUSTOM_TOOLS`。
+- 命令、参数或支持工具变化时同步 [README](README.md)、[英文版](README.en.md) 和 [Mappo Skill](skills/mappo/SKILL.md)。
 
-## 新增或修改代码规范
+## 验证与交付
 
-- **新增前端静态资源**（`apps/web/js/*.js`、`apps/web/css/*.css`、`apps/web/icons/*`）：必须在 `src/mappo/host/web_server.py` 注册路由，确保 `scripts/build_release.py` 将其打入 `mappo/_web_assets/`，并在 `tests/test_web.py` 中验证源码与 zipapp 双模式加载。
-- **新增 Agent Provider**：在 `src/mappo/providers/registry.py` 注册元数据，在 `src/mappo/providers/` 实现只读发现逻辑，经 `src/mappo/providers/__init__.py` 导出并接入 `src/mappo/core/engine.py`，同时在 `tests/test_scanner.py` 补充临时目录 fixture 测试。
-- **文档同步与语言约定**：本项目以**中文为主**（主文档为 `README.md`，英文版为 `README.en.md`）。新增或变更命令、参数、支持的工具时，需同步更新 `README.md`、`README.en.md` 与 `skills/mappo/SKILL.md`。
+从仓库根目录运行 `python3 -B scripts/check.py <范围>`，省略范围执行全量。追加 `--plan` 可先查看命令。依赖准备和性能复测见[桌面开发](docs/desktop.md)。
 
-## 提交前验证命令
+| 范围 | 执行内容 |
+| --- | --- |
+| docs | Markdown 本地链接与截图路径 |
+| core | docs、全量 Python 单测、Web JS 语法、构建并运行 zipapp |
+| desktop | docs、全量 Python 单测、桌面类型检查与资源准备、Vue 回归、Rust 格式和离线测试 |
+| all | core 和 desktop。跨端、共享资源、锁文件及验证脚本改动使用此范围 |
 
-完成任意代码改动后执行（传 `-B` 避免生成 `.pyc`）：
-
-```sh
-# 1. 前端 JS 语法检查（改动 apps/web/ 时）
-for f in apps/web/app.js apps/web/js/*.js; do node --check "$f" || exit 1; done
-
-# 2. 全量单元测试（scanner、sessions、web、zipapp）
-python3 -B -m unittest -v
-
-# 3. 单文件 zipapp 构建验证（改动打包逻辑或静态资源时）
-python3 -B scripts/build_release.py dist/mappo.pyz
-```
-
-## Git 约定
-
-- 保持提交聚焦，使用常规前缀（`feat:`、`fix:`、`docs:`、`refactor:`、`test:`）。
-- 不要提交 `dist/` 构建产物或本地 SQLite 状态文件。
+提交前检查 `git diff --cached --check` 和暂存文件，排除构建产物、本机数据库及无关改动。使用 `feat:`、`fix:`、`docs:`、`refactor:`、`test:` 等聚焦提交。按用户授权提交或推送，推送后核对远端引用。

@@ -1,0 +1,15 @@
+# 发现、会话与本地服务
+
+CLI、Web、桌面发现桥共享 Python 核心。目录身份和桌面工作区的对应关系见[工作区规格](workspace.md)。所有外部数据源均按只读处理。验收使用临时目录、脱敏记录与本地 Git 仓库。
+
+| 编号 | 场景 | 验收条件 | 回归入口 |
+| --- | --- | --- | --- |
+| SCAN-01 | 多款工具指向同一路径，一个原生工作区含多个根，另有损坏配置 | 目录聚合保留来源、活动时间与证据。区分原生登记、推断目录与托管沙箱。单个来源异常返回诊断，其他结果可用 | [扫描测试](../tests/test_scanner.py) 的多来源、multi-root 和权限用例 |
+| SCAN-02 | 第三方 SQLite 正在写入或被锁定 | 统一调用 `mappo.core.io.query()`，只读、WAL 安全，不在工具目录新增 WAL/SHM 文件，忙时可重试 | `test_sqlite_busy_then_retry` |
+| SESSION-01 | 列表查询、指定 ID 阅读、复制交接、刷新索引 | 列表只含元数据。按需读取正文，返回真实覆盖度与限制。正文、草稿不进入索引、工作区配置、日志或遥测 | [会话测试](../tests/test_sessions.py) 的列表、交接、CLI 与桌面桥 |
+| WEB-01 | 非本机 Host、异源或缺少令牌的变更请求，同时请求扫描 | 仅绑定 `127.0.0.1`。POST/PATCH/DELETE 统一执行 `_check_mutation_guard()`，校验 Host、Origin 和单次会话 X-Mappo-Token。重叠扫描合并 | `test_web_server_api_security_open_and_singleflight` |
+| WEB-02 | 请求未登记或仓库归属变化的工作树 | 仅访问已登记、仍可用且 common dir 匹配的工作树。Git 补丁按文件取回，禁用外部 diff 和 textconv | `test_worktrees_are_discovered_and_opened_from_project_overview` |
+| CLEAN-01 | 清理构建产物、项目目录、软链接或受保护路径 | 按目标类型执行 `validate_artifact_target` 或 `validate_project_trash_target`。拒绝越界、软链接、受保护目录及无法确认的产物。整目录先检查 Git 风险，最终只经 `move_to_trash` | `test_hygiene_scan_duplicates_git_safety_and_safe_trash` |
+| DIST-01 | 从源码和独立 zipapp 分别打开 Web、加载新增静态资源 | 路由和资源在两种模式均可用，zipapp 可脱离源码目录运行 | [Web 与打包测试](../tests/test_web.py) 的 assets、zipapp 用例 |
+
+新增工具的注册、调度和样本位置见[工程架构](../docs/architecture.md)。私有工具只由本机 `~/.config/mappo/custom_tools.json` 或 `MAPPO_CUSTOM_TOOLS` 提供。

@@ -251,20 +251,22 @@ To detect private or internal extensions/tools without modifying the codebase, c
 
 ## Development
 
-### Native macOS prototype
+### Cross-platform desktop workbench
 
-On macOS 14 or later with Xcode and its command line tools installed, run `python3 -B scripts/build_macos.py` and then `open dist/Mappo.app`. Discovery and session reading use the Python interpreter provided by the developer tools. See [build and performance notes](docs/macos-architecture.md).
+The Tauri 2, Rust and Vue 3 desktop workbench lives in `apps/desktop/`. macOS supports automatic discovery, session reading and first-run import of workspaces and preferences from the Swift app. Windows and Linux have a manual folder picker pending on-device verification.
 
-Import, merge and save multi-root workspaces in the sidebar. Changes groups uncommitted diffs by repository and worktree. Use J / K to navigate. Sessions reads local Cursor, Codex and Antigravity history by directory. Copy context or a draft and send it in the original app. Overview shows current branches and Files browses one folder at a time. Mappo generates multi-root workspace files for Cursor and Antigravity IDE and offers a folder picker for Codex.
+Import, merge and save multi-root workspaces in the sidebar. Changes groups uncommitted diffs by repository and worktree. Use J / K to navigate. Sessions reads local Cursor, Codex and Antigravity history by directory. Copy context or a draft and send it in the original app. Overview shows current branches and Files browses one folder at a time. Mappo reuses or creates multi-root workspace files for Cursor and Antigravity IDE and offers a folder picker for Codex.
 
-### Unit tests
+### Agent development and checks
+
+Start with [AGENTS.md](AGENTS.md) and follow the acceptance scenarios in the [workspace](specs/workspace.md), [desktop](specs/desktop.md) or [core](specs/core.md) spec. See [architecture](docs/architecture.md) and the [desktop guide](docs/desktop.md) for dependencies, packaging and benchmarks.
+
+Run these commands from the repository root. Use `docs`, `core` or `desktop` for a narrower check.
 
 ```sh
-python3 -B -m unittest -v
-swift test --package-path apps/macos
+python3 -B scripts/check.py --plan
+python3 -B scripts/check.py
 ```
-
-See [docs/architecture.md](docs/architecture.md) for module layering and how to add new read-only providers.
 
 ## License
 

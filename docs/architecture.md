@@ -1,8 +1,6 @@
-# 目录架构说明
+# Mappo 工程架构
 
-本页记录已实现的 macOS 原型、CLI、Web 与 Python 核心。macOS App 详见[工作区模型与产品范围](workspace-model.md)和[原生架构与性能验证](macos-architecture.md)。
-
-本项目参考 `deepseek-harness` 的顶层 `apps/` 与核心分层思路，同时适配纯 Python 标准库与单文件 `dist/mappo.pyz` 分发形态。
+工作区、变更、会话的行为定义见[工作区规格](../specs/workspace.md)和[桌面规格](../specs/desktop.md)。[开发入口](../AGENTS.md)列出各模块的检查命令。
 
 ## 顶层布局
 
@@ -11,7 +9,7 @@ mappo/
 ├── mappo                       # 根目录可执行入口（保持 ./mappo 直接运行）
 ├── pyproject.toml              # Python 包配置、命令行入口与 ruff 规则
 ├── apps/
-│   ├── macos/                  # SwiftPM 工程、原生浏览器、发现助手和性能测量入口
+│   ├── desktop/                # Vue 工作台、Rust 本地能力和 Python 发现桥
 │   ├── cli/
 │   │   └── main.py             # CLI 独立启动入口
 │   └── web/                    # Web 前端应用（mappo web 托管的静态资源）
@@ -33,10 +31,11 @@ mappo/
 │       ├── query/              # 列表检索、时间解析与组合过滤
 │       └── host/               # 本地 HTTP 服务、API 安全校验与前端资源加载
 ├── scripts/
-│   ├── build_macos.py          # 组装本机原型 dist/Mappo.app
+│   ├── check.py                # 文档、核心、桌面端的本地检查
 │   └── build_release.py        # 构建单文件发行包 dist/mappo.pyz
 ├── tests/                      # 脱敏样本与 Web/打包单元测试
-├── docs/                       # 架构与演进文档
+├── specs/                      # 产品约束、验收场景、对应测试
+├── docs/                       # 架构、构建、性能与视觉参考
 └── dist/                       # 单文件发行产物
 ```
 
@@ -44,8 +43,10 @@ mappo/
 
 | 层级 | 目录 | 职责 |
 | --- | --- | --- |
-| macOS 原型 | `apps/macos/` | 通过独立 Python 助手调用 `core.engine.discover` 读取原生根目录。Swift 在当前工作区内异步列目录、监听变化、调度系统 Git 并预览文件。 |
-| 应用壳 | `apps/cli/`、`apps/web/` | CLI 与浏览器前端入口。`apps/web/` 与 Python 核心解耦，后续可按需拆分前端模块或引入独立构建流程。 |
+| 桌面界面 | `apps/desktop/src/` | Vue 3 管理选择、导航和渲染，`bridge.ts` 定义本地 IPC 操作与返回类型。 |
+| 桌面主进程 | `apps/desktop/src-tauri/src/` | Tauri 2 在后台执行 Rust 操作，管理工作区、监听、系统 Git、文件预览和 GUI 启动。 |
+| 桌面发现桥 | `apps/desktop/bridge/discover.py` | macOS 按需调用 Python 核心发现原生工作区、列出会话和读取正文。 |
+| 应用壳 | `apps/cli/`、`apps/web/` | CLI 与浏览器前端入口。`apps/web/` 直接加载原生静态资源。 |
 | 命令层 | `src/mappo/cli.py` | 解析子命令与过滤参数，调用核心、索引、查询与本地 HTTP 服务。 |
 | 本地托管层 | `src/mappo/host/` | 绑定 `127.0.0.1` 提供只读与变更 API、Host/Origin/Token 校验，以及源码/zipapp 双模式静态资源加载。 |
 | 存储与查询层 | `src/mappo/storage/`、`src/mappo/query/` | 维护 `~/.local/state/mappo/index.sqlite` 快照、历史项目、收藏/标签/隐藏状态，以及统一的列表过滤与排序逻辑。 |
@@ -53,7 +54,15 @@ mappo/
 
 依赖保持单向流动。`apps/cli` 与 `cli` 依赖 `host`、`storage`、`query` 和 `core`，`core/engine` 调度 `providers`，各 `providers` 仅依赖 `core` 与 `providers/registry`，`apps/web` 通过本机 HTTP API 与 `host` 通信。
 
-## 前端资源双模式加载
+## 桌面请求与数据归属
+
+1. [workbench.ts](../apps/desktop/src/workbench.ts) 管理工作区切换、监听事件合并和导航历史。[bridge.ts](../apps/desktop/src/bridge.ts) 调用单个 Tauri 命令 `desktop`。[main.rs](../apps/desktop/src-tauri/src/main.rs) 以工作区 ID 查找已登记目录、Git 快照和会话头，统一分派到后台线程。
+2. `library.rs` 用临时文件替换应用配置目录下的 `workspaces.json`。首次启动且文件缺失时，macOS 读取旧偏好文件并导入。界面偏好由 WebView 的本地存储维护。CLI 和 Web 的 `index.sqlite` 独立维护。
+3. `git.rs` 按 Git 公共目录分组，用至多三个并行任务读取状态。只对选中的变更取补丁。`files.rs` 用相对目录句柄访问文件。`watch.rs` 推送文件事件，普通写入刷新受影响工作树，Git 元数据变化触发重新发现。工作区代次与预览请求序号隔离过期结果。
+4. `prepare.mjs` 将发现桥与 `scripts/build_release.py` 生成的 zipapp 放进应用资源。源码基准直接用仓库的 `src/`，应用用同目录的 `mappo.pyz`。桌面端通过进程标准输出读取 JSON，无需启动 Web 服务。
+5. `launch.rs` 处理外部 GUI 和多目录工作区文件。工作区恢复、会话正文和目标选择的边界见[桌面规格](../specs/desktop.md)。构建及性能测量见[桌面开发](desktop.md)。
+
+## Web 资源双模式加载
 
 - **源码运行模式** `mappo.host.assets.load_asset` 直接读取仓库顶层 `apps/web/`，修改页面或样式后刷新浏览器即可生效，无需构建步骤。
 - **单文件发行模式** `scripts/build_release.py` 将 `src/mappo/` 与 `apps/web/` 打包进 `dist/mappo.pyz`（资源位于归档内 `mappo/_web_assets/`），运行时通过 `pkgutil.get_data` 直接从归档内读取，复制到仓库外部目录仍可独立运行 `mappo web`。

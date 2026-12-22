@@ -7,6 +7,8 @@ description: Discover, query, open, audit local macOS Coding Agent workspaces, a
 
 Use `mappo` as a deterministic, read-only local workspace index across all Coding Agents, editors, and extensions installed on macOS.
 
+For development in a source checkout, follow `AGENTS.md` and the acceptance scenarios in `specs/`. Run `python3 -B scripts/check.py --plan` to list checks. Run `python3 -B scripts/check.py` for all checks, or append `docs`, `core` or `desktop` to select a scope. Desktop setup, packaging and performance instructions are in `docs/desktop.md`.
+
 ## 1. Pre-flight Check (Never Download Silently)
 
 Check whether `mappo` is installed before running commands:
@@ -46,7 +48,7 @@ For current project activity, paths, worktrees, or launcher selection, query wit
 
 ## 3. Interpretation & Safety Rules
 
-- **Native macOS prototype**. In a source checkout on macOS 14+ with Xcode and command line tools, build with `python3 -B scripts/build_macos.py`. On request, launch with `open dist/Mappo.app`. Import and save multi-root workspaces, review uncommitted changes across linked worktrees, browse one directory at a time and read local Cursor, Codex and Antigravity sessions. Drafts stay in memory. Users paste and send messages in the target GUI. Opening multiple roots in Cursor or Antigravity IDE creates a Mappo-managed workspace file. Codex accepts one selected root.
+- **Desktop workbench**. Build with `npm --prefix apps/desktop run desktop` using locally provisioned dependencies. macOS can import saved Swift workspaces and preferences, discover multi-root workspaces and read local Cursor, Codex and Antigravity sessions. Drafts stay in memory. Users paste and send in the target GUI. Cursor and Antigravity IDE can reuse or generate multi-root workspace files. Codex accepts one selected root. Windows and Linux have a manual folder picker pending on-device verification.
 
 - **Respect evidence boundaries**: `kind="native"` indicates an explicit workspace registration; `kind="inferred"` comes from session history or cwd logs and may include temporary task directories; `asset_kind="sandbox"` denotes agent-managed sandboxes or Git worktrees. Do not present sandboxes or inferred cache paths as confirmed standalone projects without checking `mappo inspect`.
 - **Respect session coverage**: `mappo sessions` and `mappo handoff` read transcripts strictly on demand without indexing chat bodies into `index.sqlite`. Check `coverage` (`full`, `summary_only`, `meta_and_diffs`, `meta_only`) and surface `limitations` honestly (for example, CodeBuddy CN IDE sessions only expose local metadata and `edit-sessions` file diffs, whereas CodeBuddy CLI, Codex, Antigravity, and Cursor transcripts expose full turns).
