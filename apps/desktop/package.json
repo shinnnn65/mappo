@@ -1,0 +1,23 @@
+{
+  "name": "mappo-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/workbench.test.mjs",
+    "build": "vue-tsc --noEmit && vite build",
+    "prepare:desktop": "npm run build && node prepare.mjs && tauri icon ../web/icons/mappo.svg --output src-tauri/icons",
+    "desktop": "tauri build"
+  },
+  "dependencies": {
+    "marked": "15.0.12",
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "@vitejs/plugin-vue": "5.2.4",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vue-tsc": "2.2.12"
+  }
+}

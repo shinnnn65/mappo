@@ -1,0 +1,31 @@
+{
+  "productName": "Mappo Desktop",
+  "identifier": "app.mappo.desktop",
+  "version": "0.1.0",
+  "build": {
+    "beforeBuildCommand": "npm run prepare:desktop",
+    "beforeDevCommand": "npm run prepare:desktop",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Mappo", "width": 1370, "height": 850, "minWidth": 960, "minHeight": 580,
+        "titleBarStyle": "Overlay", "hiddenTitle": true
+      }
+    ],
+    "security": {
+      "capabilities": [
+        { "identifier": "main-drag", "windows": ["main"], "permissions": ["core:window:allow-start-dragging", "core:event:allow-listen", "core:event:allow-unlisten"] }
+      ],
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "macOS": { "signingIdentity": "-" },
+    "resources": { "resources/": "bridge/" },
+    "icon": ["icons/icon.png","icons/icon.ico","icons/icon.icns"]
+  }
+}

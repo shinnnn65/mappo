@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -645,6 +646,49 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(handoff["coverage"], "full")
         self.assertEqual(len(handoff["messages"]), 2)
         self.assertEqual(handoff["messages"][0]["text"], "Fix the login retry bug")
+
+    def test_desktop_bridge_from_source_and_bundled_zipapp(self):
+        self._seed_codex()
+        other = self.home / "Code" / "docs"
+        other.mkdir()
+        roots = [str(self.repo), str(other)]
+        workspace = self.write(
+            "sample.code-workspace", json.dumps({"folders": [{"path": path} for path in roots]})
+        )
+        self.write(
+            SUPPORT / "Cursor/User/workspaceStorage/example/workspace.json",
+            json.dumps({"workspace": workspace.as_uri()}),
+        )
+        root = Path(__file__).resolve().parents[1]
+        source = root / "apps/desktop/bridge/discover.py"
+        bundle = self.home / "bundle"
+        bundle.mkdir()
+        shutil.copyfile(source, bundle / "discover.py")
+        subprocess.run(
+            [sys.executable, "-B", root / "scripts/build_release.py", bundle / "mappo.pyz"],
+            check=True,
+        )
+        env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home))
+        env.pop("MAPPO_CUSTOM_TOOLS", None)
+
+        def invoke(script, *args):
+            return json.loads(subprocess.check_output(
+                [sys.executable, "-IB", script, *args], cwd=self.home, env=env
+            ))
+
+        for script in (source, bundle / "discover.py"):
+            with self.subTest(script=script):
+                items = invoke(script)
+                item = next(row for row in items if row["roots"] == roots)
+                self.assertEqual(item["workspaceFile"], str(workspace))
+                headers = invoke(script, "sessions", *roots)
+                self.assertEqual(len(headers), 1)
+                header = headers[0]
+                self.assertEqual(header["agent"], "codex")
+                self.assertNotIn("messages", header)
+                self.assertEqual(invoke(script, "sessions", str(other)), [])
+                detail = invoke(script, "read", header["agent"], header["variant"], header["nativeID"])
+                self.assertTrue(detail["messages"])
 
     def test_cli_sessions_and_handoff_e2e(self):
         self._seed_codex()

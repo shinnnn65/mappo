@@ -1,0 +1,115 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { request, type Workspace } from './bridge'
+import { settings, saved, detected, current, workspaces, openWorkspace, prefs, defaults, choose, edit, discover, discovering,
+  agents, label, tabs, toast, configPath } from './workbench'
+import { confirmAction } from './menu'
+const query = ref('')
+const sections = [
+  ['常规','sliders','默认应用、启动方式与文件监听','默认 刷新 恢复 工作区 视图 agent cursor codex antigravity'],
+  ['外观','sun','窗口主题与会话阅读字号','浅色 深色 跟随系统 字体 对话 appearance theme'],
+  ['键盘快捷键','grid','应用内的键盘操作','搜索 前进 后退 设置 刷新 shortcut'],
+  ['工作区','folder','已保存的工作区与本地目录扫描','导入 编辑 移除 workspace'],
+  ['隐私与存储','shield','本地配置、数据和偏好','清除 缓存 重置 privacy'],
+  ['关于','info','Mappo 版本与架构','about']
+]
+const shortcuts = [
+  ['打开目录','⌘O'],['搜索工作区','⌘K'],['刷新当前工作区','⌘R'],['重新扫描工作区','⇧⌘R'],
+  ['切换一级视图','⌘1 – ⌘4'],['后退 / 前进','⌘[ / ⌘]'],['上一项 / 下一项变更','K / J'],
+  ['复制并打开草稿','⌘↩'],['打开设置','⌘,'],['返回应用','Esc']
+]
+const groups = computed(() => [
+  {title:'应用',items:sections.slice(0,3)},
+  {title:'数据与隐私',items:sections.slice(3,5)},
+  {title:'其他',items:sections.slice(5)}
+].map(g => ({...g,items:g.items.filter(s=>s.join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))})).filter(g=>g.items.length))
+const section = computed(() => sections.find(s=>s[0]===settings.value)!)
+function forget(w:Workspace) {
+  confirmAction('移除工作区？','仅从已保存列表中移除「'+w.name+'」，保留本地目录和文件。',async () => {
+    saved.value=await request('forget','',{id:w.id})
+    if (current.value?.id===w.id) openWorkspace(workspaces.value[0])
+    toast('已移除工作区')
+  })
+}
+function reset() {
+  confirmAction('重置应用偏好？','恢复默认外观、应用、启动和监听选项，保留已保存的工作区。',() => {
+    Object.assign(prefs,defaults)
+    toast('已重置应用偏好')
+  })
+}
+</script>
+<template>
+  <aside class="sidebar">
+    <div class="sidebar-chrome" data-tauri-drag-region></div>
+    <button class="settings-back" @click="settings=''"><Icon name="arrowLeft"/>返回应用</button>
+    <div class="sidebar-search-row"><div class="search-box"><Icon name="search"/><input v-model="query" type="search" placeholder="搜索设置" @keydown.esc="query && ($event.stopPropagation(),query='')"></div></div>
+    <div class="sidebar-list">
+      <div v-for="group in groups" :key="group.title">
+        <div class="ws-group-title">{{group.title}}</div>
+        <button class="settings-nav-item" v-for="[name,icon] in group.items" :key="name"
+          :class="{'is-active':settings===name}" @click="settings=name"><Icon :name="icon"/>{{name}}</button>
+      </div>
+      <small v-if="!groups.length">未找到匹配的设置项</small>
+    </div>
+  </aside>
+  <section class="main-card">
+    <div class="settings-scroll view-fade" :key="settings" data-tauri-drag-region>
+      <div class="settings-col">
+        <div><h2>{{settings}}</h2><p class="sub">{{section[2]}}</p></div>
+        <div class="settings-card" v-if="settings==='常规'">
+          <label class="settings-row"><div><strong>默认打开应用</strong><span>新会话草稿的默认目标</span></div>
+            <select v-model="prefs.defaultAgent"><option v-for="a in agents" :key="a" :value="a">{{label(a)}}</option></select>
+          </label>
+          <label class="settings-row"><strong>新工作区默认视图</strong>
+            <select v-model="prefs.defaultBrowserMode"><option v-for="t in tabs" :key="t">{{t}}</option></select>
+          </label>
+          <div class="settings-row"><strong>启动时恢复上次工作区</strong>
+            <button class="toggle" role="switch" :aria-checked="prefs.restoreLastWorkspace" :class="{'is-on':prefs.restoreLastWorkspace}" @click="prefs.restoreLastWorkspace=!prefs.restoreLastWorkspace"></button>
+          </div>
+          <div class="settings-row"><div><strong>自动监听文件变更</strong><span>文件发生变化时刷新 Git 状态和预览</span></div>
+            <button class="toggle" role="switch" :aria-checked="prefs.watchChanges" :class="{'is-on':prefs.watchChanges}" @click="prefs.watchChanges=!prefs.watchChanges"></button>
+          </div>
+        </div>
+        <div class="settings-card" v-else-if="settings==='外观'">
+          <div class="settings-row"><strong>外观模式</strong>
+            <div class="seg"><button v-for="a in ['系统','浅色','深色']" :key="a" :class="{'is-active':prefs.appearance===a}" @click="prefs.appearance=a">{{a==='系统'?'跟随系统':a}}</button></div>
+          </div>
+          <label class="settings-row"><strong>对话正文字号</strong>
+            <select v-model.number="prefs.chatFontSize"><option value="13">紧凑 (13)</option><option value="14">标准 (14)</option><option value="15">宽松 (15)</option></select>
+          </label>
+        </div>
+        <div class="settings-card" v-else-if="settings==='键盘快捷键'">
+          <div v-for="[name,key] in shortcuts" :key="name" class="settings-row"><strong>{{name}}</strong><kbd>{{key}}</kbd></div>
+        </div>
+        <template v-else-if="settings==='工作区'">
+          <div class="settings-card">
+            <div class="settings-row">
+              <div class="grow"><strong>本机工作区概览</strong><span>已保存 {{saved.length}} 个，自动发现 {{detected.length}} 个</span></div>
+              <button class="action-btn" @click="choose">选择目录…</button>
+              <button class="action-btn" :disabled="discovering" @click="discover">重新扫描</button>
+            </div>
+          </div>
+          <div class="settings-card">
+            <div v-for="w in saved" :key="w.id" class="settings-row">
+              <div class="grow truncate"><strong>{{w.name}}</strong><span :title="w.roots.join(', ')">{{w.roots.length}} 个目录 · {{w.roots[0]}}</span></div>
+              <button class="link-btn" @click="settings='';openWorkspace(w)">打开</button>
+              <button @click="edit(w)">编辑</button><button class="danger" @click="forget(w)">移除</button>
+            </div>
+            <div v-if="!saved.length" class="settings-row">还没有手动保存的工作区</div>
+          </div>
+        </template>
+        <div class="settings-card" v-else-if="settings==='隐私与存储'">
+          <div class="settings-row"><div><strong>本地只读会话</strong><span>按需读取会话，正文和草稿仅保留在内存中。</span></div></div>
+          <div class="settings-row"><div><strong>工作区记录</strong><span>{{configPath}}</span></div><button class="action-btn" @click="request('settings')">显示位置</button></div>
+          <div class="settings-row"><strong>多目录工作区配置目录</strong><button class="action-btn" @click="request('generated')">显示位置</button></div>
+          <div class="settings-row"><strong>清除上次工作区记录</strong><button class="action-btn" @click="prefs.lastWorkspace='';toast('已清除上次工作区记录')">清除</button></div>
+          <div class="settings-row"><strong>重置应用偏好</strong><button class="action-btn danger" @click="reset">重置…</button></div>
+        </div>
+        <div v-else class="settings-card">
+          <div class="settings-row"><strong>Mappo Desktop</strong><span>0.1.0</span></div>
+          <div class="settings-row">Tauri 2 · Rust · Vue 3 · TypeScript</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
