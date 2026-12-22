@@ -12,6 +12,7 @@ defineProps<{ name: string }>()
   <svg v-else-if="name === 'fwd'" aria-hidden="true" viewBox="0 0 20 20" width="14.5" height="14.5"><path d="m8 4.8 5.2 5.2L8 15.2"/></svg>
   <svg v-else-if="name === 'arrowLeft'" aria-hidden="true" viewBox="0 0 20 20" width="14.5" height="14.5"><path d="M15.5 10H4.8M9.2 5.5 4.8 10l4.4 4.5"/></svg>
   <svg v-else-if="name === 'branch'" aria-hidden="true" viewBox="0 0 20 20" width="13.5" height="13.5"><circle cx="5.5" cy="4.5" r="2"/><circle cx="5.5" cy="15.5" r="2"/><circle cx="14.5" cy="7.5" r="2"/><path d="M5.5 6.5v7M14.5 9.5c0 2.6-2.8 3.2-9 3.2"/></svg>
+  <svg v-else-if="name === 'worktree'" aria-hidden="true" viewBox="0 0 20 20" width="13.5" height="13.5"><circle cx="5.5" cy="4.5" r="1.9"/><circle cx="14.5" cy="4.5" r="1.9"/><circle cx="10" cy="15.5" r="1.9"/><path d="M5.5 6.4v1.8a3.2 3.2 0 0 0 3.2 3.2h2.6a3.2 3.2 0 0 0 3.2-3.2V6.4M10 11.4v2.2"/></svg>
   <svg v-else-if="name === 'chat'" aria-hidden="true" viewBox="0 0 20 20" width="13.5" height="13.5"><path d="M3 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H8.5L4 17v-3.5H5a2 2 0 0 1-2-2z"/></svg>
   <svg v-else-if="name === 'grid'" aria-hidden="true" viewBox="0 0 20 20" width="13.5" height="13.5"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg>
   <svg v-else-if="name === 'doc'" aria-hidden="true" viewBox="0 0 20 20" width="13.5" height="13.5"><path d="M5.5 2.8h6l3.5 3.5v10.9a1.2 1.2 0 0 1-1.2 1.2H5.5a1.2 1.2 0 0 1-1.2-1.2V4a1.2 1.2 0 0 1 1.2-1.2z"/><path d="M11.5 2.8V6.5h3.5"/></svg>
@@ -22,6 +23,8 @@ defineProps<{ name: string }>()
   <svg v-else-if="name === 'filter'" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14"><path d="M2.5 4h11M4.5 8h7M6.5 12h3"/></svg>
   <svg v-else-if="name === 'compose'" aria-hidden="true" viewBox="0 0 16 16" width="13.5" height="13.5"><path d="M9.5 3.2 12.8 6.5M3 13l.8-3.3L10.8 2.7l2.5 2.5-7 7z"/></svg>
   <svg v-else-if="name === 'chevDown'" aria-hidden="true" viewBox="0 0 16 16" width="12" height="12"><path d="m4 6 4 4 4-4"/></svg>
+  <svg v-else-if="name === 'collapseAll'" aria-hidden="true" viewBox="0 0 20 20" width="14" height="14"><path d="m6.5 4.5 3.5 3.5 3.5-3.5"/><path d="m6.5 15.5 3.5-3.5 3.5 3.5"/></svg>
+  <svg v-else-if="name === 'expandAll'" aria-hidden="true" viewBox="0 0 20 20" width="14" height="14"><path d="m6.5 8 3.5-3.5L13.5 8"/><path d="m6.5 12 3.5 3.5 3.5-3.5"/></svg>
   <svg v-else-if="name === 'sun'" aria-hidden="true" viewBox="0 0 20 20" width="14.5" height="14.5"><circle cx="10" cy="10" r="3.2"/><path d="M10 2.8v1.6M10 15.6v1.6M2.8 10h1.6M15.6 10h1.6M4.9 4.9l1.1 1.1M14 14l1.1 1.1M15.1 4.9 14 6M6 14l-1.1 1.1"/></svg>
   <svg v-else-if="name === 'shield'" aria-hidden="true" viewBox="0 0 20 20" width="14.5" height="14.5"><path d="M10 2.8 16 5.2v4.6c0 3.7-2.5 6.4-6 7.5-3.5-1.1-6-3.8-6-7.5V5.2z"/></svg>
   <svg v-else-if="name === 'info'" aria-hidden="true" viewBox="0 0 20 20" width="14.5" height="14.5"><circle cx="10" cy="10" r="7"/><path d="M10 9v4.2"/><circle cx="10" cy="6.6" r="0.8" fill="currentColor" stroke="none"/></svg>

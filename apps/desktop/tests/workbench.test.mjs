@@ -78,3 +78,67 @@ test('session scopes respect path boundaries and history preserves staged select
   state.move(false)
   assert.equal(state.where.group, '未暂存')
 })
+
+test('AgentIcon renders bundled real icons and falls back for unknown agents', async () => {
+  const { default: AgentIcon } = await vite.ssrLoadModule('/src/AgentIcon.vue')
+  for (const agent of ['cursor', 'codex', 'antigravity']) {
+    const html = await renderToString(h(AgentIcon, { agent, size: 20 }))
+    assert.match(html, /<img\b/)
+    assert.match(html, new RegExp(`is-${agent}`))
+    if (agent === 'antigravity') assert.match(html, /is-padded/)
+  }
+  const fallback = await renderToString(h(AgentIcon, { agent: 'other', size: 16 }))
+  assert.doesNotMatch(fallback, /<img\b/)
+  assert.match(fallback, />O</)
+})
+
+test('initial refresh folds linked worktrees even when they hold changes', async t => {
+  const root = '/example/repo'
+  const linked = '/example/repo-wt'
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  globalThis.window = {
+    setTimeout,
+    __TAURI__: {
+      core: {
+        async invoke(_cmd, { input }) {
+          if (input.op === 'watch') return false
+          return [
+            { root, repo: root + '/.git', branch: 'main', linked: false, missing: false, error: '', partial: false, changes: [] },
+            { root: linked, repo: root + '/.git', branch: 'feat/wt', linked: true, missing: false, error: '', partial: false, changes: [{ path: 'a.ts', group: '未暂存', status: 'M' }] }
+          ]
+        }
+      }
+    }
+  }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+    delete globalThis.window
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts?fold-test')
+  state.current.value = { id: 'demo', name: 'demo', roots: [root, linked], sources: [] }
+  state.trees.value = []
+  state.folded.clear()
+  await state.refresh(true)
+  assert.equal(state.folded.has(root + '/.git'), false)
+  assert.equal(state.folded.has(linked), true)
+})
+
+test('rootLabel hides full paths and disambiguates duplicate folder names', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+  })
+  const { rootLabel } = await vite.ssrLoadModule('/src/workbench.ts?label-test')
+  const list = [
+    '/example/workspace/app',
+    '/example/feature-a/app',
+    '/example/unique-pkg'
+  ]
+  assert.equal(rootLabel('/example/unique-pkg', list), 'unique-pkg')
+  assert.equal(rootLabel('/example/workspace/app', list), 'app (workspace)')
+  assert.equal(rootLabel('/example/feature-a/app', list), 'app (feature-a)')
+})

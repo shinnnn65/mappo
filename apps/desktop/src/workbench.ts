@@ -62,6 +62,12 @@ export function treeAt(path: string) {
   return trees.value.filter(t => contains(t.root, path)).sort((a, b) => b.root.length - a.root.length)[0]
 }
 export const roots = computed(() => [...new Set([...(current.value?.roots || []), ...trees.value.filter(t => !t.error).map(t => t.root)])])
+export function rootLabel(path: string, all: string[] = roots.value) {
+  const name = nameOf(path)
+  if (all.filter(r => nameOf(r) === name).length < 2) return name
+  const parts = path.split(/[\\/]/).filter(Boolean)
+  return parts.length > 1 ? `${name} (${parts[parts.length - 2]})` : name
+}
 export const repos = computed(() => {
   const groups = new Map<string, Tree[]>()
   for (const tree of trees.value) {
@@ -183,10 +189,17 @@ export async function refresh(manual = true) {
     trees.value = data
     elapsed.value = Math.round(performance.now() - start)
     if (initial) {
-      for (const repo of repos.value) if (!repo.count && !repo.incomplete) folded.add(repo.id)
+      for (const repo of repos.value) {
+        if (!repo.count && !repo.incomplete) folded.add(repo.id)
+        for (const tree of repo.members) if (tree.linked) folded.add(tree.root)
+      }
     }
     reconcile()
-    if (initial && selected.value >= 0) unfold(rows.value[selected.value])
+    if (initial && selected.value >= 0) {
+      const row = rows.value[selected.value]
+      if (!row.tree.linked) unfold(row)
+      else folded.delete(row.tree.repo)
+    }
     const repo = treeAt(where.root)?.repo
     if (!events.length || watchChanged || events.some(path =>
       contains(where.root,path) || (repo && contains(repo,path)))) revision.value++

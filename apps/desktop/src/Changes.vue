@@ -5,6 +5,17 @@ import { current, trees, repos, folded, select, selected, rows, refresh, incompl
 import { branchMenu, confirmAction, show } from './menu'
 const expanded = computed(() => repos.value.some(r => !folded.has(r.id)))
 const groups = ['冲突','未暂存','已暂存','未跟踪']
+function isDetached(tree:Tree) {
+  return tree.branch.startsWith('分离')
+}
+function branchLabel(tree:Tree) {
+  if (!tree.branch) return nameOf(tree.root)
+  if (isDetached(tree)) return tree.branch.replace(/^分离\s*HEAD(?:\s*·\s*)?/, '') || 'HEAD'
+  return tree.branch
+}
+function isActiveRepo(repoId:string) {
+  return rows.value[selected.value]?.tree.repo === repoId
+}
 function toggle(key:string) {
   if (folded.has(key)) folded.delete(key)
   else folded.add(key)
@@ -27,38 +38,50 @@ watch(selected, () => nextTick(() => document.querySelector('.change.is-active')
   <div class="mid-head">
     <strong>全部目录</strong><small>{{repos.length}} 个仓库</small>
     <span v-if="incomplete" class="warn" title="部分目录读取不完整">△</span>
-    <button v-if="repos.length" class="link-btn push" @click="foldAll">{{expanded?'全部折叠':'全部展开'}}</button>
+    <button v-if="repos.length" class="icon-btn push" :title="expanded?'全部折叠':'全部展开'" :aria-label="expanded?'全部折叠':'全部展开'" @click="foldAll">
+      <Icon :name="expanded?'collapseAll':'expandAll'"/>
+    </button>
   </div>
-  <div class="mid-body">
+  <div class="mid-body changes-body">
     <p class="empty" v-if="!repos.length">{{busy?'正在读取变更…':'没有 Git 仓库'}}</p>
     <div v-for="t in trees.filter(t=>!t.repo && t.error)" :key="t.root" class="warn">{{nameOf(t.root)}} · {{t.error}}</div>
-    <div v-for="r in repos" :key="r.id" class="repo-block">
+    <section v-for="r in repos" :key="r.id" class="repo-block"
+      :class="{'has-changes':r.count>0||r.incomplete,'is-folded':folded.has(r.id),'is-active-repo':isActiveRepo(r.id)}">
       <button class="repo-head" @click="toggle(r.id)" :title="r.members[0].root">
-        <Icon :name="folded.has(r.id)?'fwd':'chevDown'"/><span class="truncate">{{nameOf(r.members[0].root)}}</span>
-        <span v-if="folded.has(r.id)" class="branch-pill">{{r.members[0].branch}}</span>
-        <span class="repo-badge push">{{r.count}}{{r.incomplete?'+':''}}</span>
+        <Icon :name="folded.has(r.id)?'fwd':'chevDown'" class="repo-chev"/>
+        <span class="repo-name truncate">{{nameOf(r.members[0].root)}}</span>
+        <span v-if="folded.has(r.id) && r.members[0].branch" class="branch-pill repo-branch"
+          :class="{detached:isDetached(r.members[0])}">{{r.members[0].branch}}</span>
+        <span class="repo-badge push" :class="{'is-zero':!r.count && !r.incomplete}">{{r.count}}{{r.incomplete?'+':''}}</span>
       </button>
-      <template v-if="!folded.has(r.id)">
-        <div v-for="t in r.members.filter(t => !t.linked || t.changes.length || t.partial || t.error)" :key="t.root">
+      <div v-if="!folded.has(r.id)" class="repo-sections">
+        <div v-for="t in r.members.filter(t => !t.linked || t.changes.length || t.partial || t.error)" :key="t.root"
+          class="wt-section"
+          :class="{'is-linked':t.linked,'is-primary':!t.linked,'is-detached':isDetached(t),'is-missing':t.missing}">
           <div v-if="t.missing" class="branch-row" :title="t.root"
             @contextmenu.prevent="show($event,[{title:'复制工作树路径',run:()=>copy(t.root)},{title:'移除失联工作树记录',run:()=>remove(t)}])">
-            <span class="wt-badge">工作树</span><span class="wt-name">{{nameOf(t.root)}}</span>
-            <small class="warn push">已失联</small><button class="trash-btn" title="移除失联工作树记录" @click="remove(t)"><Icon name="trash"/></button>
+            <span class="wt-tag is-missing">工作树</span>
+            <span class="wt-name truncate">{{nameOf(t.root)}}</span>
+            <small class="warn push">已失联</small>
+            <button class="trash-btn" title="移除失联工作树记录" @click="remove(t)"><Icon name="trash"/></button>
           </div>
           <template v-else>
-            <button class="branch-row" :title="t.root" @click="toggle(t.root)" @contextmenu.prevent="branchMenu($event,t)">
-              <Icon v-if="t.changes.length" :name="folded.has(t.root)?'fwd':'chevDown'"/>
-              <span class="branch-pill" :class="{linked:t.linked,detached:t.branch.startsWith('分离')}" >
-                <span class="truncate">{{t.linked?'工作树 · ':'当前 · '}}{{t.branch || nameOf(t.root)}}</span>
-              </span>
-              <span class="push">{{t.changes.length}}{{t.partial?'+':''}}</span>
+            <button class="branch-row" :class="{'is-collapsible':t.changes.length>0}" :title="t.root"
+              @click="t.changes.length && toggle(t.root)" @contextmenu.prevent="branchMenu($event,t)">
+              <Icon v-if="t.changes.length" :name="folded.has(t.root)?'fwd':'chevDown'" class="wt-chev"/>
+              <span class="wt-tag" :class="t.linked ? 'is-linked' : 'is-current'">{{t.linked?'工作树':'当前'}}</span>
+              <span v-if="isDetached(t)" class="wt-tag is-detached-sub">分离</span>
+              <span class="wt-branch truncate">{{branchLabel(t)}}</span>
+              <span class="wt-count push" :class="{'is-zero':!t.changes.length && !t.partial}">{{t.changes.length}}{{t.partial?'+':''}}</span>
             </button>
-            <div v-if="t.error || t.partial" class="warn">{{t.error || '部分结果'}} <button @click="refresh()">重试</button></div>
-            <template v-if="!folded.has(t.root)">
+            <div v-if="t.error || t.partial" class="warn wt-warn">{{t.error || '部分结果'}} <button class="link-btn" @click="refresh()">重试</button></div>
+            <div v-if="!folded.has(t.root) && t.changes.length" class="wt-changes">
               <template v-for="group in groups" :key="group">
                 <template v-if="t.changes.some(c=>c.group===group)">
                   <button class="group" @click="toggle(t.root+':'+group)">
-                    <Icon :name="folded.has(t.root+':'+group)?'fwd':'chevDown'"/>{{group}} {{t.changes.filter(c=>c.group===group).length}}
+                    <Icon :name="folded.has(t.root+':'+group)?'fwd':'chevDown'" class="grp-chev"/>
+                    <span>{{group}}</span>
+                    <span class="grp-count">{{t.changes.filter(c=>c.group===group).length}}</span>
                   </button>
                   <template v-if="!folded.has(t.root+':'+group)">
                     <button class="file-row change" v-for="change in t.changes.filter(c=>c.group===group)" :key="change.path"
@@ -69,10 +92,10 @@ watch(selected, () => nextTick(() => document.querySelector('.change.is-active')
                   </template>
                 </template>
               </template>
-            </template>
+            </div>
           </template>
         </div>
-      </template>
-    </div>
+      </div>
+    </section>
   </div>
 </template>

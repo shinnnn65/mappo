@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { current, rows, busy, refresh, previous, next, move, tabs, icons, tab, where, agents, label, incomplete, statusError, elapsed, monitoring } from './workbench'
+import { current, rows, busy, refresh, previous, next, move, tabs, icons, tab, where, agents, label, incomplete, statusError } from './workbench'
 import { openAgent, workspaceMenu } from './menu'
 import Changes from './Changes.vue'
 import Files from './Files.vue'
 import Sessions from './Sessions.vue'
 import Overview from './Overview.vue'
 import Preview from './Preview.vue'
+import AgentIcon from './AgentIcon.vue'
 const width = ref(312)
 function resize(event: PointerEvent) {
   const grip = event.target as HTMLElement
@@ -36,7 +37,7 @@ function resize(event: PointerEvent) {
     <div class="topbar-right">
       <div class="agent-stack">
         <button v-for="agent in agents" :key="agent" class="agent-avatar" :aria-label="label(agent)" :data-tip="'用 '+label(agent)+' 打开'" @click="openAgent($event,agent)">
-          <span class="ag-glyph" :class="'ag-'+(agent==='antigravity'?'anti':agent)">{{agent==='codex'?'X':label(agent)[0]}}</span>
+          <AgentIcon :agent="agent" :size="20" />
         </button>
       </div>
       <span class="hairline-v"></span>
@@ -53,10 +54,6 @@ function resize(event: PointerEvent) {
         <div class="mid-pane">
           <Changes v-if="where.tab==='变更'"/>
           <Files v-else/>
-          <div class="mid-footer">
-            <span class="status-row"><span v-if="monitoring" class="live-dot"></span>{{monitoring?'监听中':'手动刷新'}}</span>
-            <span>{{ busy ? '读取中…' : elapsed+' ms' }}</span>
-          </div>
         </div>
         <Preview/>
       </template>

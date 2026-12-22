@@ -47,7 +47,7 @@ const entries = computed(() => current.value!.roots.map(path => {
           <small v-else>{{tree?.error || '普通目录'}}</small>
           <button class="link-btn" v-if="first" @click="select(first)">{{repo?.count}} 项{{repo?.incomplete?' · 部分':''}}</button>
           <small v-else>{{repo ? '干净' : '—'}}</small>
-          <button v-if="repo" @click="treeMenu($event,repo.members)"><Icon name="stack"/>{{repo.members.length}}</button>
+          <button v-if="repo" @click="treeMenu($event,repo.members)" title="切换工作树"><Icon name="worktree"/>{{repo.members.length}}</button>
           <span v-else>—</span>
           <button class="icon-btn" @click="pathMenu($event,path)"><Icon name="more"/></button>
         </div>

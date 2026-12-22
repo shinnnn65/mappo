@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { request, nameOf, type Session, type Transcript } from './bridge'
-import { agents, label, current, prefs, roots, drafts, copy, launch, contains, where, go, treeAt, inspect, browse, sessionVersion } from './workbench'
+import { agents, label, current, prefs, roots, rootLabel, drafts, copy, launch, contains, where, go, treeAt, inspect, browse, sessionVersion } from './workbench'
 import { show } from './menu'
 import { usePreview } from './usePreview'
 import Markdown from './Markdown'
+import AgentIcon from './AgentIcon.vue'
 
 const query = ref('')
 const agent = ref('')
@@ -91,6 +92,11 @@ function handoff(event:MouseEvent) {
     run:async () => { await copy(text); await launch(a,root) }
   })))
 }
+const thisYear = String(new Date().getFullYear())
+function shortDate(updated:string) {
+  if (updated.length >= 10 && updated.slice(0, 4) === thisYear) return updated.slice(5, 10)
+  return updated.slice(0, 10)
+}
 </script>
 <template>
   <div class="mid-pane">
@@ -102,9 +108,9 @@ function handoff(event:MouseEvent) {
         <div class="pop-title">应用</div>
         <div class="pop-pills"><button v-for="a in ['',...agents]" :key="a" class="pop-pill" :class="{'is-active':agent===a}" @click="agent=a">{{a?label(a,false):'全部'}}</button></div>
         <div class="pop-title">目录与工作树</div>
-        <select :value="where.filter" aria-label="筛选目录" @change="go({filter:($event.target as HTMLSelectElement).value})">
+        <select :value="where.filter" :title="where.filter || '全部目录'" aria-label="筛选目录" @change="go({filter:($event.target as HTMLSelectElement).value})">
           <option value="">全部目录</option>
-          <option v-for="r in roots" :key="r" :value="r">{{nameOf(r)}} · {{r}}</option>
+          <option v-for="r in roots" :key="r" :value="r" :title="r">{{rootLabel(r)}}</option>
         </select>
         <button class="link-btn" @click="agent='';go({filter:''});filters=false">清除筛选</button>
       </div>
@@ -114,11 +120,15 @@ function handoff(event:MouseEvent) {
       <button class="chip" v-if="where.filter" @click="go({filter:''})">{{nameOf(where.filter)}}<Icon name="xmark"/></button>
     </div>
     <div class="mid-body">
-      <button v-for="item in filtered.slice(0,limit)" :key="item.id" class="session-item" :title="item.title"
+      <button v-for="item in filtered.slice(0,limit)" :key="item.id" class="session-item"
+        :title="`${label(item.agent,false)} · ${item.updated.slice(0,10)}\n${item.title || '无标题'}`"
         :class="{'is-active':selected?.id===item.id}" @click="go({session:item.id})">
-        <span class="session-meta"><span>{{label(item.agent,false)}}</span><span>{{item.updated.slice(0,10)}}</span></span>
-        <span class="session-title">{{item.title || '无标题'}}</span>
-        <small class="truncate">{{item.roots.map(nameOf).join(' · ')}}</small>
+        <span class="session-top">
+          <AgentIcon :agent="item.agent" :size="15" />
+          <span class="session-title">{{item.title || '无标题'}}</span>
+          <span class="session-time">{{shortDate(item.updated)}}</span>
+        </span>
+        <small class="session-sub truncate">{{item.roots.map(nameOf).join(' · ')}}</small>
       </button>
       <button class="action-btn" v-if="filtered.length>limit" @click="limit+=100">加载更多</button>
       <div v-if="!filtered.length" class="empty">{{error || '没有匹配的会话'}}</div>
@@ -129,7 +139,7 @@ function handoff(event:MouseEvent) {
     <template v-if="selected || composing">
       <div v-if="selected" class="detail-head stacked">
         <div class="flex">
-          <span class="ag-glyph" :class="'ag-'+(target==='antigravity'?'anti':target)">{{target==='codex'?'X':label(target)[0]}}</span>
+          <AgentIcon :agent="target" :size="20" />
           <strong class="truncate grow" :title="selected.title">{{selected.title}}</strong>
           <button class="action-btn" @click="open">{{thread?'打开原会话':target==='cursor' && path?'用 Cursor 打开目录':'打开 '+label(target,false)}}</button>
         </div>
@@ -142,7 +152,7 @@ function handoff(event:MouseEvent) {
       <div v-if="composing" class="chat-col grow">
         <h2>新会话</h2>
         <label>应用 <select v-model="destination"><option v-for="a in agents" :key="a" :value="a">{{label(a)}}</option></select></label>
-        <label>目录 <select v-model="newRoot"><option v-for="r in roots" :key="r">{{r}}</option></select></label>
+        <label>目录 <select v-model="newRoot" :title="newRoot"><option v-for="r in roots" :key="r" :value="r" :title="r">{{rootLabel(r)}}</option></select></label>
       </div>
       <div v-else-if="content" ref="scroll" class="chat-scroll view-fade">
         <div class="chat-col">
