@@ -22,11 +22,16 @@ def _cursor_root(value):
         return None
 
 
-def _workspace_roots(home):
+def _workspace_roots(home, workspace_id=None):
     storage = home / SUPPORT / EDITORS["cursor"] / "User/workspaceStorage"
     mapping = {}
     try:
-        entries = list(storage.iterdir())
+        if workspace_id is None:
+            entries = list(storage.iterdir())
+        elif isinstance(workspace_id, str) and workspace_id not in ("", ".", "..") and Path(workspace_id).name == workspace_id:
+            entries = [storage / workspace_id]
+        else:
+            return mapping
     except OSError:
         return mapping
     for folder in entries:
@@ -66,7 +71,7 @@ def _workspace_roots(home):
     return mapping
 
 
-def cursor_session_headers(home, *, include_archived=False, activity_only=False):
+def cursor_session_headers(home, *, include_archived=False, activity_only=False, composer_id=None):
     """Yield session metadata without looking up or reading transcripts."""
     db = cursor_session_db(home)
     if not db.is_file():
@@ -75,6 +80,8 @@ def cursor_session_headers(home, *, include_archived=False, activity_only=False)
     if "composerId" not in columns:
         return
     clauses = []
+    if composer_id is not None:
+        clauses.append("composerId = ?")
     if not include_archived or activity_only:
         if "isSubagent" in columns:
             clauses.append("COALESCE(isSubagent, 0) = 0")
@@ -87,11 +94,12 @@ def cursor_session_headers(home, *, include_archived=False, activity_only=False)
     )
     order = "lastUpdatedAt" if "lastUpdatedAt" in columns else "rowid"
     rows = query(
-        db, f"SELECT composerId, {', '.join(fields)} FROM composerHeaders {where} ORDER BY {order} DESC"
+        db, f"SELECT composerId, {', '.join(fields)} FROM composerHeaders {where} ORDER BY {order} DESC",
+        (composer_id,) if composer_id is not None else (),
     )
     if not rows:
         return
-    workspace_roots = _workspace_roots(home)
+    workspace_roots = _workspace_roots(home, (rows[0][1] or "") if composer_id is not None else None)
     for session_id, workspace_id, created, updated, archived, raw in rows:
         if not session_id:
             continue

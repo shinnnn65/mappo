@@ -586,7 +586,9 @@ def read_antigravity_session(home, session):
     }
 
 
-def _find_cursor_transcript(home, composer_id, roots):
+def _find_cursor_transcript(home, composer_id, roots, *, search_projects=False):
+    if not isinstance(composer_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", composer_id):
+        return None
     projects_dir = home / ".cursor" / "projects"
     if not projects_dir.is_dir():
         return None
@@ -598,7 +600,14 @@ def _find_cursor_transcript(home, composer_id, roots):
         parent_slug = _project_slug(str(Path(root).parent)) if root else None
         if parent_slug and parent_slug not in slugs:
             slugs.append(parent_slug)
-    for slug in slugs:
+    # A multi-root window can write its transcript under the workspace slug.
+    # Only look beyond the known roots for the single session being opened.
+    if search_projects:
+        try:
+            slugs.extend(folder.name for folder in projects_dir.iterdir() if not folder.is_symlink())
+        except OSError:
+            pass
+    for slug in dict.fromkeys(slugs):
         at_dir = projects_dir / slug / "agent-transcripts"
         if not at_dir.is_dir():
             continue
@@ -606,22 +615,43 @@ def _find_cursor_transcript(home, composer_id, roots):
             at_dir / f"{composer_id}.jsonl",
             at_dir / composer_id / f"{composer_id}.jsonl",
         ):
-            if candidate.is_file():
-                return candidate
+            try:
+                if candidate.is_file() and candidate.resolve() == projects_dir.resolve() / candidate.relative_to(projects_dir):
+                    return candidate
+            except (OSError, RuntimeError):
+                continue
     return None
 
 
-def list_cursor_sessions(home, include_archived=False):
+def _empty_cursor_sessions(db, headers):
+    # Ask for zero-count metadata only, never return composer bodies to the list.
+    keys = [f"composerData:{cid}" for cid, _, _, updated, _, _, _, _ in headers if not updated]
+    empty = set()
+    for start in range(0, len(keys), 200):
+        batch = keys[start:start + 200]
+        rows = _safe_query(db, f"""SELECT key FROM cursorDiskKV
+            WHERE key IN ({','.join('?' for _ in batch)}) AND json_valid(CAST(value AS TEXT))
+            AND json_extract(CAST(value AS TEXT), '$.status') = 'none'
+            AND json_extract(CAST(value AS TEXT), '$.headerLog.count') = 0
+            AND coalesce(json_array_length(CAST(value AS TEXT), '$.fullConversationHeadersOnly'), 0) = 0""", batch)
+        empty.update(k.split(":", 1)[1] for k, in rows)
+    return empty
+
+
+def list_cursor_sessions(home, include_archived=False, *, composer_id=None):
     """List Cursor sessions via the fast composerHeaders table (never scans cursorDiskKV)."""
     db = cursor_session_db(home)
     try:
-        headers = list(cursor_session_headers(home, include_archived=include_archived))
+        headers = list(cursor_session_headers(home, include_archived=include_archived, composer_id=composer_id))
     except (OSError, sqlite3.Error):
         return []
+    empty = _empty_cursor_sessions(db, headers)
     sessions = []
     for cid, wid, created_raw, updated_raw, archived, info, workspace_roots, tracked_roots in headers:
         roots = list(dict.fromkeys([*workspace_roots, *tracked_roots]))
         transcript = _find_cursor_transcript(home, cid, roots)
+        if cid in empty and not transcript:
+            continue
         title = _first_line(info.get("name") or info.get("subtitle") or "")
         sessions.append(
             {
@@ -698,28 +728,41 @@ def _read_cursor_disk_kv_point(db_path, composer_id, max_bubbles=80):
         return [], []
 
     headers = composer.get("fullConversationHeadersOnly") or []
+    log = composer.get("headerLog")
+    if not headers and isinstance(log, dict):
+        chunks = log.get("chunkCount")
+        if type(chunks) is int and 0 < chunks <= 1000000:
+            # The tail chunk can have a single entry. Fetch the preceding chunk
+            # and opening goal too, with bounded reads even for very long threads.
+            for index in sorted({0, max(0, chunks - 2), chunks - 1}):
+                part = _safe_query(db_path, "SELECT value FROM cursorDiskKV WHERE key=? LIMIT 1",
+                                   (f"composerConvHeaders:{composer_id}:{index:06d}",))
+                if not part:
+                    continue
+                try:
+                    block = json.loads(part[0][0])
+                except (ValueError, TypeError):
+                    continue
+                if isinstance(block, list):
+                    headers.extend(block)
+    if not isinstance(headers, list):
+        return [], []
     if len(headers) > max_bubbles:
         # Keep the opening header (goal) plus the most recent window.
         headers = headers[:4] + headers[-(max_bubbles - 4) :]
 
     messages = []
     changed_files = []
-    for item in headers:
-        if not isinstance(item, dict):
-            continue
-        bid = item.get("bubbleId")
-        if not bid:
-            continue
-        brows = _safe_query(
-            db_path,
-            "SELECT value FROM cursorDiskKV WHERE key=? LIMIT 1",
-            (f"bubbleId:{composer_id}:{bid}",),
-        )
-        if not brows or not brows[0][0]:
-            continue
+    keys = [f"bubbleId:{composer_id}:{item['bubbleId']}" for item in headers
+            if isinstance(item, dict) and item.get("bubbleId")]
+    bubbles = {}
+    if keys:
+        bubbles = dict(_safe_query(db_path, f"""SELECT key,value FROM cursorDiskKV
+            WHERE key IN ({','.join('?' for _ in keys)}) AND length(value) <= 2097152""", keys))
+    for key in keys:
         try:
-            bobj = json.loads(brows[0][0])
-        except ValueError:
+            bobj = json.loads(bubbles.get(key))
+        except (ValueError, TypeError):
             continue
         if not isinstance(bobj, dict):
             continue
@@ -743,15 +786,20 @@ def _read_cursor_disk_kv_point(db_path, composer_id, max_bubbles=80):
 
 def read_cursor_session(home, session):
     """Read Cursor session from agent-transcripts JSONL, falling back to cursorDiskKV."""
+    transcript = (session.get("meta") or {}).get("transcript_path")
+    tpath = Path(transcript) if transcript else None
+    if not tpath or not tpath.is_file():
+        tpath = _find_cursor_transcript(home, session["session_id"], session.get("roots"), search_projects=True)
+    return _cursor_detail(session, tpath)
+
+
+def _cursor_detail(session, tpath=None):
     cid = session["session_id"]
     meta = session.get("meta") or {}
     source_paths = [meta["state_db"]] if meta.get("state_db") else []
     messages = []
     changed_files = []
 
-    tpath = Path(meta["transcript_path"]) if meta.get("transcript_path") else None
-    if not tpath or not tpath.is_file():
-        tpath = _find_cursor_transcript(home, cid, session.get("roots"))
     if tpath and tpath.is_file():
         source_paths.append(str(tpath))
         messages = _read_cursor_transcript_jsonl(tpath)

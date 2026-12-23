@@ -105,7 +105,8 @@ def selected_session(agent, variant, native_id):
         raise ValueError("Unsupported agent")
     home = Path.home()
     lister, reader = PROVIDERS[agent]
-    session = next(item for item in lister(home)
+    rows = lister(home, composer_id=native_id) if agent == "cursor" else lister(home)
+    session = next(item for item in rows
                    if item["session_id"] == native_id
                    and (agent != "antigravity" or item["source"] == variant))
     return session, reader

@@ -8,6 +8,7 @@ CLI、Web、桌面发现桥共享 Python 核心。目录身份和桌面工作区
 | SCAN-02 | 第三方 SQLite 正在写入或被锁定 | 统一调用 `mappo.core.io.query()`，只读、WAL 安全，不在工具目录新增 WAL/SHM 文件，忙时可重试 | `test_sqlite_busy_then_retry` |
 | SESSION-01 | 列表查询、指定 ID 阅读、复制交接、刷新索引 | 列表只含元数据。按需读取正文，返回真实覆盖度与限制。正文、草稿不进入索引、工作区配置、日志或遥测 | [会话测试](../tests/test_sessions.py) 的列表、交接、CLI 与桌面桥 |
 | SESSION-02 | 桌面会话 JSONL 窗口和图片 | 按选中的会话解析，单次最多读取文件尾部 24 MiB，最多 100 条、每条 12,000 字，内嵌附件传输共 10 MiB。增量依据文件身份、偏移与边界校验。桌面专用图片和游标只在内存传输 | [桌面会话测试](../tests/test_desktop_sessions.py) |
+| SESSION-03 | Cursor 多根工作区、空白会话和分块历史 | 仅在无更新时间、无已知日志且元数据明确表明无消息时跳过空会话。打开时按 ID 查询，允许跨项目目录查找同 ID 的日志。缺少可读日志时兼容旧消息头与分块索引，按键读取首块及最后两块中的至多 80 个消息对象。未知格式或缺失回复不补造正文 | [Cursor 历史回归](../tests/test_desktop_sessions.py) |
 | WEB-01 | 非本机 Host、异源或缺少令牌的变更请求，同时请求扫描 | 仅绑定 `127.0.0.1`。POST/PATCH/DELETE 统一执行 `_check_mutation_guard()`，校验 Host、Origin 和单次会话 X-Mappo-Token。重叠扫描合并 | `test_web_server_api_security_open_and_singleflight` |
 | WEB-02 | 请求未登记或仓库归属变化的工作树 | 仅访问已登记、仍可用且 common dir 匹配的工作树。Git 补丁按文件取回，禁用外部 diff 和 textconv | `test_worktrees_are_discovered_and_opened_from_project_overview` |
 | CLEAN-01 | 清理构建产物、项目目录、软链接或受保护路径 | 按目标类型执行 `validate_artifact_target` 或 `validate_project_trash_target`。拒绝越界、软链接、受保护目录及无法确认的产物。整目录先检查 Git 风险，最终只经 `move_to_trash` | `test_hygiene_scan_duplicates_git_safety_and_safe_trash` |

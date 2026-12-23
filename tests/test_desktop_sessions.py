@@ -13,6 +13,8 @@ from pathlib import Path
 from contextlib import closing
 
 from mappo.sessions.desktop import read_window, recent_status, recent_turns
+from mappo.providers.cursor import cursor_session_db
+from mappo.sessions.providers import list_cursor_sessions, read_cursor_session
 
 BRIDGE = Path(__file__).resolve().parents[1] / "apps/desktop/bridge"
 PNG = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
@@ -146,6 +148,45 @@ class DesktopSessionsTest(unittest.TestCase):
                 stream.write(json.dumps({"type": "event_msg", "payload": {"type": event}}) + "\n")
             self.assertEqual(recent_status(self.session, time.time())["status"], status)
         self.assertIsNone(recent_status(self.session, time.time() + 901))
+
+    def test_cursor_chunked_history_empty_headers_and_workspace_transcript(self):
+        db = cursor_session_db(self.home)
+        db.parent.mkdir(parents=True)
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("CREATE TABLE composerHeaders(composerId TEXT PRIMARY KEY, value TEXT)")
+            conn.execute("CREATE TABLE cursorDiskKV(key TEXT PRIMARY KEY, value BLOB)")
+            for cid in ("chunked", "blank", "legacy", "other", "unknown"):
+                conn.execute("INSERT INTO composerHeaders VALUES (?, '{}')", (cid,))
+
+            def kv(key, data):
+                conn.execute("INSERT INTO cursorDiskKV VALUES (?, ?)", (key, json.dumps(data).encode()))
+
+            kv("composerData:blank", {"status": "none", "headerLog": {"count": 0}})
+            kv("composerData:legacy", {"fullConversationHeadersOnly": [{"bubbleId": "a"}]})
+            kv("bubbleId:legacy:a", {"type": 1, "text": "legacy"})
+            kv("composerData:chunked", {"headerLog": {"count": 3, "chunkCount": 3}})
+            for index, role in enumerate((1, 2, 1)):
+                kv(f"composerConvHeaders:chunked:{index:06d}", [{"bubbleId": str(index)}])
+                kv(f"bubbleId:chunked:{index}", {"type": role, "text": f"message {index}"})
+            conn.commit()
+        index = {s["session_id"]: s for s in list_cursor_sessions(self.home)}
+        self.assertEqual(set(index), {"legacy", "chunked", "other", "unknown"})
+        self.assertEqual(list_cursor_sessions(self.home, composer_id="legacy"), [index["legacy"]])
+        self.assertEqual(list_cursor_sessions(self.home, composer_id="' OR 1=1"), [])
+        self.assertEqual(read_cursor_session(self.home, index["legacy"])["messages"][0]["text"], "legacy")
+        result = read_window(self.home, index["chunked"], read_cursor_session)
+        self.assertEqual([m["text"] for m in result["messages"]], ["message 0", "message 1", "message 2"])
+        path = self.home / ".cursor/projects/multi-root/agent-transcripts/other/other.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_text('{"role":"user","message":{"content":"question"}}\n')
+        initial = read_window(self.home, index["other"], read_cursor_session)
+        self.assertEqual(initial["messages"][0]["text"], "question")
+        with path.open("a") as stream:
+            stream.write('{"role":"assistant","message":{"content":"answer"}}\n')
+        delta = read_window(self.home, index["other"], read_cursor_session, initial["cursor"])
+        self.assertTrue(delta["append"])
+        self.assertEqual([m["text"] for m in delta["messages"]], ["answer"])
+        self.assertEqual(list(db.parent.iterdir()), [db])
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS desktop hooks")
     def test_optional_hooks_round_trip_and_local_delivery(self):

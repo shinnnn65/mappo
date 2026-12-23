@@ -13,7 +13,8 @@ from datetime import datetime
 from pathlib import Path
 
 from .providers import (
-    _clean_text, _read_codex_memory_summary, _extract_content_text, _is_codex_injected_user_text, _safe_query, _table_columns,
+    _clean_text, _cursor_detail, _extract_content_text, _find_cursor_transcript,
+    _is_codex_injected_user_text, _read_codex_memory_summary, _safe_query, _table_columns,
 )
 
 WINDOW = 24 * 1024 * 1024
@@ -300,6 +301,8 @@ def _source(home, block):
 
 def read_window(home, session, reader, cursor=""):
     path = log_path(session)
+    if not path and session["agent"] == "cursor":
+        path = _find_cursor_transcript(home, session["session_id"], session.get("roots"), search_projects=True)
     messages, token, append, clipped = [], "", False, False
     if path:
         try:
@@ -313,7 +316,8 @@ def read_window(home, session, reader, cursor=""):
         history = _history(home, session)
         messages = _merge_history(messages, history)
     if not messages and not append and not clipped:
-        detail = reader(home, session)
+        # The bounded JSONL reader already checked alternate workspace paths.
+        detail = _cursor_detail(session) if session["agent"] == "cursor" else reader(home, session)
         messages = detail["messages"]
     clipped |= len(messages) > 100
     messages = messages[-100:]
