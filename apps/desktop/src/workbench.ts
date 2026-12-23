@@ -3,8 +3,10 @@ import { nameOf, request, type Workspace, type Tree, type Change, type RunEvent,
 
 export const tabs = ['变更', '会话', '概览', '文件']
 export const icons = ['branch', 'chat', 'grid', 'doc']
-export const agents = ['cursor', 'codex', 'antigravity']
+export const agents = ['cursor', 'codex', 'antigravity', 'dsh']
+export const hookAgents = ['cursor', 'codex', 'antigravity']
 export function label(agent: string, editor = true) {
+  if (agent === 'dsh') return 'DeepSeek Harness'
   return agent === 'antigravity' && editor ? 'Antigravity IDE' : agent[0].toUpperCase() + agent.slice(1)
 }
 type SortMode = 'activity' | 'manual'

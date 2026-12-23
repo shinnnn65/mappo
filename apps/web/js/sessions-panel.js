@@ -235,7 +235,7 @@
     ) {
       sessionState.agentFilter = "all";
     }
-    const agentOrder = ["codex", "antigravity", "cursor", "codebuddy"].filter((a) =>
+    const agentOrder = ["codex", "antigravity", "cursor", "codebuddy", "dsh"].filter((a) =>
       counts.has(a)
     );
     const pillsHtml = [

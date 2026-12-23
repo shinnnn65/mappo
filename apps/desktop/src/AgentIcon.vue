@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import cursorIcon from '../../web/icons/cursor.png'
 import codexIcon from '../../web/icons/codex.png'
 import antigravityIcon from '../../web/icons/antigravity.svg'
+import dshIcon from '../../web/icons/dsh.png'
 
 const props = withDefaults(defineProps<{ agent: string; size?: number }>(), {
   size: 16
@@ -11,7 +12,8 @@ const props = withDefaults(defineProps<{ agent: string; size?: number }>(), {
 const icons: Record<string, { src: string; padded?: boolean }> = {
   cursor: { src: cursorIcon },
   codex: { src: codexIcon },
-  antigravity: { src: antigravityIcon, padded: true }
+  antigravity: { src: antigravityIcon, padded: true },
+  dsh: { src: dshIcon }
 }
 
 const entry = computed(() => icons[props.agent])

@@ -18,7 +18,7 @@ from mappo.sessions.handoff import list_sessions
 from mappo.sessions.providers import PROVIDERS
 from mappo.sessions.desktop import read_window, recent_status, recent_turns
 
-AGENTS = ("cursor", "codex", "antigravity")
+AGENTS = ("cursor", "codex", "antigravity", "dsh")
 _GENERATED_DIR = Path(
     os.path.realpath(Path.home() / "Library/Application Support/Mappo/Workspaces")
 )

@@ -487,6 +487,128 @@ class SessionsTest(unittest.TestCase):
             ),
         )
 
+
+    def _seed_dsh(self, sid="beb4b86b-c09d-472d-8fb6-83b91230611d"):
+        directory = self.home / ".dsh" / "sessions" / "--demo--" / f"session-{sid}"
+        directory.mkdir(parents=True, exist_ok=True)
+        rows = (
+            json.dumps(
+                {
+                    "type": "session",
+                    "version": 4,
+                    "id": f"session-{sid}",
+                    "createdAt": 1798038846498,
+                    "cwd": str(self.repo),
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "session/title",
+                    "seq": 3,
+                    "time": 1798038847000,
+                    "data": {"title": "Fix DSH retry loop"},
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "user/message",
+                    "seq": 4,
+                    "time": 1798038848000,
+                    "data": {
+                        "content": [{"type": "text", "text": "Fix the retry loop"}],
+                        "source": {"kind": "user"},
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "user/message",
+                    "seq": 5,
+                    "time": 1798038848500,
+                    "data": {
+                        "content": [{"type": "text", "text": "<environment_context>noise</environment_context>"}],
+                        "source": {"kind": "runtime-context"},
+                    },
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "assistant/message",
+                    "seq": 6,
+                    "time": 1798038849000,
+                    "data": {
+                        "turn": 1,
+                        "step": 1,
+                        "message": {
+                            "role": "assistant",
+                            "content": [
+                                {"type": "reasoning", "text": "private reasoning"},
+                                {"type": "text", "text": "Updated the retry loop."},
+                                {"type": "tool-call", "id": "call-1", "name": "bash", "arguments": "{}"},
+                            ],
+                        },
+                    },
+                }
+            ),
+        )
+        log = directory / "session.v4.jsonl"
+        log.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        self.write(
+            ".dsh/storages/session_projcache/sessions/" + f"session-{sid}.json",
+            json.dumps(
+                {
+                    "version": 7,
+                    "record": {
+                        "identity": {"createdAt": 1798038846498, "cwd": str(self.repo)},
+                        "rows": {
+                            "title": {"val": "Fix DSH retry loop"},
+                            "timeContext": {"val": {"lastMessageTime": 1798038849000}},
+                            "modelSelection": {"val": {"lastUsed": {"model": "deepseek-flash"}}},
+                        },
+                    },
+                }
+            ),
+        )
+        return log
+
+    def test_dsh_session_list_and_handoff(self):
+        log = self._seed_dsh()
+        rows = list_sessions(home=self.home, project_query="demo-app", limit=10)
+        dsh = [row for row in rows if row["agent"] == "dsh"]
+        self.assertEqual(len(dsh), 1)
+        self.assertEqual(dsh[0]["title"], "Fix DSH retry loop")
+        self.assertEqual(dsh[0]["roots"], [str(self.repo)])
+        self.assertEqual(dsh[0]["session_id"], "beb4b86b-c09d-472d-8fb6-83b91230611d")
+        self.assertEqual(dsh[0]["ref"], "dsh:beb4b86b")
+        self.assertEqual(dsh[0]["model"], "deepseek-flash")
+
+        parsed = parse_session_ref("dsh:beb4b86b")
+        self.assertEqual((parsed.agent, parsed.session_id), ("dsh", "beb4b86b"))
+
+        handoff, err = build_handoff(dsh[0]["ref"], home=self.home, include_git=False)
+        self.assertIsNone(err)
+        self.assertEqual(handoff["agent"], "dsh")
+        self.assertEqual(handoff["coverage"], "full")
+        self.assertEqual(
+            [(m["role"], m["text"]) for m in handoff["messages"]],
+            [("user", "Fix the retry loop"), ("assistant", "Updated the retry loop.")],
+        )
+        self.assertNotIn("private reasoning", json.dumps(handoff))
+        self.assertNotIn("environment_context", json.dumps(handoff))
+
+        # The compressed v4 log is the default on-disk form.
+        zstd = shutil.which("zstd")
+        if zstd:
+            compressed = log.with_name("session.v4.jsonl.zstd")
+            subprocess.run(
+                [zstd, "-q", "-f", str(log), "-o", str(compressed)], check=True
+            )
+            log.unlink()
+            again, err = build_handoff(dsh[0]["ref"], home=self.home, include_git=False)
+            self.assertIsNone(err)
+            self.assertEqual(again["coverage"], "full")
+            self.assertEqual(len(again["messages"]), 2)
+
     def test_parse_session_ref_variants(self):
         r1 = parse_session_ref("codex://threads/01a2170d-4a3f-7893-80a8-73f1ab793f8a")
         self.assertEqual((r1.agent, r1.session_id), ("codex", "01a2170d-4a3f-7893-80a8-73f1ab793f8a"))

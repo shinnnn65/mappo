@@ -2,7 +2,7 @@
 import { computed, ref, reactive, watch } from 'vue'
 import { request, type HookConfig, type Workspace } from './bridge'
 import { settings, saved, detected, workspaceName, current, workspaces, openWorkspace, revealWorkspace, prefs, defaults, choose, edit, discover, discovering,
-  agents, label, tabs, toast, configPath, hookReceipts, clearHookState } from './workbench'
+  agents, hookAgents, label, tabs, toast, configPath, hookReceipts, clearHookState } from './workbench'
 import { confirmAction } from './menu'
 import AgentIcon from './AgentIcon.vue'
 const query = ref('')
@@ -56,7 +56,7 @@ const installed = (agent:string) => !!hooks[agent]?.events.some(event => event.i
 // 会话读取另在 CLI / Web 支持 CodeBuddy；续聊目前只有 Codex 走 App Server。
 const capabilities = computed(() => agents.map(agent => ({
   agent, name: label(agent,false),
-  sessions: true, send: agent === 'codex', hooks: true
+  sessions: true, send: agent === 'codex', hooks: hookAgents.includes(agent)
 })))
 async function syncHook(agent:string, enabled?:boolean) {
   if (pending.has(agent)) return
@@ -88,7 +88,7 @@ function confirmRemove(agent:string) {
     () => removeHook(agent))
 }
 watch(settings, name => {
-  if (name === 'Agent Hooks') agents.forEach(agent => syncHook(agent))
+  if (name === 'Agent Hooks') hookAgents.forEach(agent => syncHook(agent))
 }, {immediate:true})
 function forget(w:Workspace) {
   confirmAction('移除工作区？','仅从已保存列表中移除「'+workspaceName(w)+'」，保留本地目录和文件。',async () => {
@@ -154,7 +154,7 @@ function reset() {
         </div>
         <template v-else-if="settings==='Agent Hooks'">
           <div class="settings-card">
-            <section v-for="agent in agents" :key="agent" class="hook-group">
+            <section v-for="agent in hookAgents" :key="agent" class="hook-group">
               <div class="settings-row">
                 <button class="hook-summary grow" :aria-expanded="expanded.has(agent)" @click="expand(agent)">
                   <Icon :name="expanded.has(agent)?'chevDown':'fwd'"/>
@@ -201,7 +201,7 @@ function reset() {
                 <span class="capability-tag" :class="{'is-muted':!item.hooks}">Hooks {{item.hooks ? '✓' : '—'}}</span>
               </div>
             </div>
-            <div class="settings-row support-note"><span>「会话」可在会话页浏览历史，「续聊」可从 Mappo 直接向原 Codex 会话发送，「Hooks」可接收运行状态。CLI / Web 的会话交接还支持 CodeBuddy；工作区扫描另覆盖 Claude Code、CodeBuddy、WorkBuddy、DeepSeek Harness、VS Code、Trae 等更多工具。</span></div>
+            <div class="settings-row support-note"><span>「会话」可在会话页浏览历史，「续聊」可从 Mappo 直接向原 Codex 会话发送，「Hooks」可接收运行状态。CLI / Web 的会话交接还支持 CodeBuddy；工作区扫描另覆盖 Claude Code、CodeBuddy、WorkBuddy、VS Code、Trae 等更多工具。</span></div>
           </div>
           <div class="settings-card">
             <div v-for="w in saved" :key="w.id" class="settings-row">

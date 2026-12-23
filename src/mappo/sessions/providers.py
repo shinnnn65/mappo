@@ -3,7 +3,9 @@
 import json
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
 from pathlib import Path
 
 from mappo.core.io import query, read_json
@@ -1068,9 +1070,300 @@ def read_codebuddy_session(home, session):
     }
 
 
+_DSH_SESSION_FILE = re.compile(r"^session(?:\.v(\d+))?\.jsonl(?:\.zstd)?$")
+
+
+def _dsh_session_file(directory):
+    """Highest-generation DSH session log in a session-owned directory."""
+    best = None
+    try:
+        entries = list(directory.iterdir())
+    except OSError:
+        return None
+    for path in entries:
+        match = _DSH_SESSION_FILE.match(path.name)
+        if not match or not path.is_file():
+            continue
+        # Prefer the newest generation; between raw and compressed of the
+        # same generation the compressed file is the current canonical log.
+        key = (int(match.group(1) or 0), 1 if path.name.endswith(".zstd") else 0)
+        if best is None or key > best[0]:
+            best = (key, path)
+    return best[1] if best else None
+
+
+def _dsh_session_logs(home):
+    """Yield (session_id, session file) pairs under ~/.dsh/sessions."""
+    root = home / ".dsh" / "sessions"
+    if not root.is_dir():
+        return
+    try:
+        projects = list(root.iterdir())
+    except OSError:
+        return
+    for project in projects:
+        if not project.is_dir():
+            continue
+        try:
+            sessions = list(project.iterdir())
+        except OSError:
+            continue
+        for directory in sessions:
+            if not directory.is_dir() or not directory.name.startswith("session-"):
+                continue
+            path = _dsh_session_file(directory)
+            if path is not None:
+                yield directory.name, path
+
+
+def _dsh_cache_record(home, session_id):
+    path = home / ".dsh/storages/session_projcache/sessions" / (session_id + ".json")
+    try:
+        data = read_json(path)
+    except (OSError, ValueError):
+        return {}, path
+    record = data.get("record") if isinstance(data, dict) else None
+    if not isinstance(record, dict):
+        return {}, path
+    rows = record.get("rows")
+    return (record if isinstance(rows, dict) else {}), path
+
+
+def _dsh_row_value(rows, name):
+    row = rows.get(name)
+    if isinstance(row, dict) and "val" in row:
+        return row.get("val")
+    return row
+
+
+def _dsh_time(value):
+    return activity_time(value) if value else None
+
+
+def _dsh_public_id(raw_id):
+    return raw_id[8:] if raw_id.startswith("session-") else raw_id
+
+
+def list_dsh_sessions(home, include_archived=False):
+    """List DeepSeek Harness sessions from ~/.dsh (metadata only)."""
+    sessions = []
+    for raw_id, path in _dsh_session_logs(home):
+        session_id = _dsh_public_id(raw_id)
+        record, cache_path = _dsh_cache_record(home, raw_id)
+        rows = record.get("rows") if isinstance(record, dict) else {}
+        rows = rows if isinstance(rows, dict) else {}
+        identity = record.get("identity") if isinstance(record, dict) else {}
+        identity = identity if isinstance(identity, dict) else {}
+        cwd = identity.get("cwd")
+        if not isinstance(cwd, str) or not cwd:
+            cwd = _dsh_row_value(rows, "workingDirectory")
+        norm_cwd = _safe_root(cwd) if isinstance(cwd, str) and cwd else None
+
+        title = _dsh_row_value(rows, "title")
+        title = _first_line(title if isinstance(title, str) else "")
+        if not title:
+            outline = _dsh_row_value(rows, "turnOutline")
+            turns = outline.get("turns") if isinstance(outline, dict) else None
+            if isinstance(turns, list) and turns and isinstance(turns[0], dict):
+                title = _first_line(turns[0].get("prompt") or "")
+        if not title:
+            title = "(未命名 DeepSeek Harness 会话)"
+
+        context = _dsh_row_value(rows, "timeContext")
+        listed = _dsh_row_value(rows, "sessionListMetadata")
+        updated_raw = None
+        if isinstance(context, dict):
+            updated_raw = context.get("lastMessageTime")
+        if not updated_raw and isinstance(listed, dict):
+            updated_raw = listed.get("lastPromptAt")
+        if not updated_raw:
+            try:
+                updated_raw = path.stat().st_mtime * 1000
+            except OSError:
+                updated_raw = None
+
+        selection = _dsh_row_value(rows, "modelSelection")
+        model = None
+        if isinstance(selection, dict):
+            last = selection.get("lastUsed")
+            if isinstance(last, dict):
+                model = last.get("model")
+
+        sessions.append(
+            {
+                "agent": "dsh",
+                "session_id": session_id,
+                "ref": _make_ref("dsh", session_id),
+                "title": title,
+                "cwd": norm_cwd,
+                "roots": [norm_cwd] if norm_cwd else [],
+                "created_at": _dsh_time(identity.get("createdAt")),
+                "updated_at": _dsh_time(updated_raw),
+                "archived": False,
+                "model": model,
+                "git_branch": None,
+                "source": "DeepSeek Harness",
+                "coverage": "full",
+                "meta": {
+                    "session_path": str(path),
+                    "projcache": str(cache_path),
+                },
+            }
+        )
+    sessions.sort(
+        key=lambda row: (row.get("updated_at") or "", row.get("created_at") or ""),
+        reverse=True,
+    )
+    return sessions
+
+
+def _dsh_decode(path):
+    """Decode a zstd-compressed DSH log without requiring a Python package.
+
+    Python 3.14's compression.zstd and the optional zstandard module are used
+    when present. Other runtimes can use the zstd CLI if it is installed.
+    """
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return None
+    try:
+        from compression import zstd as std_zstd  # Python 3.14+
+
+        return std_zstd.decompress(raw)
+    except (ImportError, ValueError, OSError):
+        pass
+    try:
+        import zstandard
+
+        return zstandard.ZstdDecompressor().decompress(raw, max_output_size=256 * 1024 * 1024)
+    except (ImportError, ValueError, OSError):
+        pass
+    candidates = [shutil.which("zstd"), "/opt/homebrew/bin/zstd", "/usr/local/bin/zstd"]
+    for executable in dict.fromkeys(c for c in candidates if c):
+        try:
+            result = subprocess.run(
+                [executable, "-dc", str(path)],
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if result.returncode == 0:
+            return result.stdout
+    return None
+
+
+def _dsh_read_text(path):
+    name = path.name
+    if name.endswith(".zstd"):
+        data = _dsh_decode(path)
+        if data is None:
+            return None
+        return data.decode("utf-8", "replace")
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _dsh_message_text(content):
+    return _extract_content_text(content)
+
+
+def read_dsh_session(home, session):
+    """Load messages from a DeepSeek Harness v4 JSONL session log."""
+    meta = session.get("meta") or {}
+    path = None
+    if meta.get("session_path"):
+        path = Path(meta["session_path"])
+    if path is None or not path.is_file():
+        for raw_id, candidate in _dsh_session_logs(home):
+            if _dsh_public_id(raw_id) == session.get("session_id"):
+                path = candidate
+                break
+    messages = []
+    title = None
+    if path is None or not path.is_file():
+        return {
+            "messages": [], "summary": None, "changed_files": [], "artifacts": [],
+            "source_paths": [], "coverage": "meta_only",
+            "limitations": "未找到 DeepSeek Harness 会话日志。",
+        }
+
+    text = _dsh_read_text(path)
+    if text is None:
+        return {
+            "messages": [], "summary": None, "changed_files": [], "artifacts": [],
+            "source_paths": [str(path)], "coverage": "meta_only",
+            "limitations": "无法解压 DeepSeek Harness 的 zstd 会话日志；当前环境没有可用的 zstd 解码器。",
+        }
+
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        kind = row.get("type")
+        data = row.get("data")
+        if not isinstance(data, dict):
+            data = {}
+        if kind == "session/title":
+            value = data.get("title")
+            if isinstance(value, str) and value.strip():
+                title = value.strip()
+        elif kind == "user/message":
+            source = data.get("source")
+            source_kind = source.get("kind") if isinstance(source, dict) else None
+            if source_kind != "user":
+                continue  # injected context is not a human message
+            body = _dsh_message_text(data.get("content"))
+            if body:
+                message = {"role": "user", "text": body}
+                seq = row.get("seq")
+                if isinstance(seq, int):
+                    message["id"] = f"dsh:{seq}"
+                stamp = _dsh_time(row.get("time"))
+                if stamp:
+                    message["timestamp"] = stamp
+                messages.append(message)
+        elif kind == "assistant/message":
+            body = data.get("message")
+            if not isinstance(body, dict):
+                continue
+            text_value = _dsh_message_text(body.get("content"))
+            if text_value:
+                message = {"role": "assistant", "text": text_value}
+                seq = row.get("seq")
+                if isinstance(seq, int):
+                    message["id"] = f"dsh:{seq}"
+                stamp = _dsh_time(row.get("time"))
+                if stamp:
+                    message["timestamp"] = stamp
+                messages.append(message)
+
+    summary = title or ""
+    coverage = "full" if messages else "meta_only"
+    return {
+        "messages": messages,
+        "summary": summary or None,
+        "changed_files": [],
+        "artifacts": [],
+        "source_paths": [str(path)],
+        "coverage": coverage,
+        "limitations": None if messages else "DeepSeek Harness 会话日志中没有可读取的对话正文。",
+    }
+
+
 PROVIDERS = {
     "codex": (list_codex_sessions, read_codex_session),
     "antigravity": (list_antigravity_sessions, read_antigravity_session),
     "cursor": (list_cursor_sessions, read_cursor_session),
     "codebuddy": (list_codebuddy_sessions, read_codebuddy_session),
+    "dsh": (list_dsh_sessions, read_dsh_session),
 }

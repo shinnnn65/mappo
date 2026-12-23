@@ -113,7 +113,7 @@ test('session scopes respect path boundaries and history preserves staged select
 
 test('AgentIcon renders bundled real icons and falls back for unknown agents', async () => {
   const { default: AgentIcon } = await vite.ssrLoadModule('/src/AgentIcon.vue')
-  for (const agent of ['cursor', 'codex', 'antigravity']) {
+  for (const agent of ['cursor', 'codex', 'antigravity', 'dsh']) {
     const html = await renderToString(h(AgentIcon, { agent, size: 20 }))
     assert.match(html, /<img\b/)
     assert.match(html, new RegExp(`is-${agent}`))

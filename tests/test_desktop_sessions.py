@@ -14,7 +14,7 @@ from contextlib import closing
 
 from mappo.sessions.desktop import read_window, recent_status, recent_turns
 from mappo.providers.cursor import cursor_session_db
-from mappo.sessions.providers import list_cursor_sessions, read_cursor_session
+from mappo.sessions.providers import list_cursor_sessions, read_cursor_session, list_dsh_sessions, read_dsh_session
 
 BRIDGE = Path(__file__).resolve().parents[1] / "apps/desktop/bridge"
 PNG = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
@@ -210,6 +210,52 @@ class DesktopSessionsTest(unittest.TestCase):
         self.assertEqual(list(db.parent.iterdir()), [db])
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS desktop hooks")
+
+    def test_dsh_window_keeps_messages_and_uses_file_cursor(self):
+        directory = self.home / ".dsh" / "sessions" / "--demo--" / "session-beb4b86b-c09d-472d-8fb6-83b91230611d"
+        directory.mkdir(parents=True, exist_ok=True)
+        log = directory / "session.v4.jsonl"
+        log.write_text(
+            "\n".join(
+                json.dumps(row)
+                for row in (
+                    {"type": "session", "version": 4, "id": "session-beb4b86b-c09d-472d-8fb6-83b91230611d",
+                     "createdAt": 1798038846498, "cwd": "/demo"},
+                    {"type": "user/message", "seq": 4, "time": 1798038848000,
+                     "data": {"content": [{"type": "text", "text": "Fix the retry loop"}],
+                              "source": {"kind": "user"}}},
+                    {"type": "user/message", "seq": 5, "time": 1798038848500,
+                     "data": {"content": [{"type": "text", "text": "injected context"}],
+                              "source": {"kind": "runtime-context"}}},
+                    {"type": "assistant/message", "seq": 6, "time": 1798038849000,
+                     "data": {"message": {"role": "assistant", "content": [
+                         {"type": "text", "text": "Updated the retry loop."},
+                         {"type": "tool-call", "id": "call-1", "name": "bash", "arguments": "{}"}]}}},
+                )
+            ) + "\n",
+            encoding="utf-8",
+        )
+        rows = list_dsh_sessions(self.home)
+        self.assertEqual(len(rows), 1)
+        detail = read_window(self.home, rows[0], read_dsh_session)
+        self.assertEqual([m["role"] for m in detail["messages"]], ["user", "assistant"])
+        self.assertEqual([m["text"] for m in detail["messages"]],
+                         ["Fix the retry loop", "Updated the retry loop."])
+        token = detail["cursor"]
+        self.assertEqual(len(token.split(":")), 5)
+        self.assertEqual(detail["append"], False)
+        same = read_window(self.home, rows[0], read_dsh_session, token)
+        self.assertTrue(same["append"])
+        self.assertEqual(same["messages"], [])
+        with log.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({
+                "type": "assistant/message", "seq": 8, "time": 1798038850000,
+                "data": {"message": {"role": "assistant", "content": [
+                    {"type": "text", "text": "Done."}]}}}) + "\n")
+        changed = read_window(self.home, rows[0], read_dsh_session, token)
+        self.assertNotEqual(changed["cursor"], token)
+        self.assertEqual([m["text"] for m in changed["messages"]][-1], "Done.")
+
     def test_hook_snapshot_recovery_expiration_and_out_of_order_events(self):
         hooks = runpy.run_path(str(BRIDGE / "hooks.py"))
         recent = hooks["recent_events"]

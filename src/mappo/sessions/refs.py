@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
-SUPPORTED_SESSION_AGENTS = ("codex", "antigravity", "cursor", "codebuddy")
+SUPPORTED_SESSION_AGENTS = ("codex", "antigravity", "cursor", "codebuddy", "dsh")
 
 _AGENT_ALIASES = {
     "codex": "codex",
@@ -14,6 +14,9 @@ _AGENT_ALIASES = {
     "cursor": "cursor",
     "codebuddy": "codebuddy",
     "cb": "codebuddy",
+    "dsh": "dsh",
+    "deepseek-harness": "dsh",
+    "deepseekharness": "dsh",
 }
 
 _CD_CWD_RE = re.compile(
@@ -37,7 +40,7 @@ _MAPPO_URI_RE = re.compile(
     re.IGNORECASE,
 )
 _PREFIXED_REF_RE = re.compile(
-    r"""^(codex|antigravity|agy|cursor|codebuddy|cb):([0-9a-zA-Z_-]{6,64})$""",
+    r"""^(codex|antigravity|agy|cursor|codebuddy|cb|dsh|deepseek-harness):([0-9a-zA-Z_-]{6,64})$""",
     re.IGNORECASE,
 )
 _UUID_RE = re.compile(

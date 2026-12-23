@@ -126,12 +126,14 @@ pub fn open(
     session: Option<Value>,
 ) -> Result<Value, String> {
     let agent = input.agent.as_str();
-    let editor = session.is_none() || agent == "cursor" && !input.root.as_os_str().is_empty();
+    let editor = (session.is_none() || agent == "cursor" && !input.root.as_os_str().is_empty())
+        && agent != "dsh";
     let (bundle, executable) = match agent {
         "cursor" => ("com.todesktop.230313mzl4w4u92", "cursor"),
         "codex" => ("com.openai.codex", "Codex"),
         "antigravity" if editor => ("com.google.antigravity-ide", "antigravity"),
         "antigravity" => ("com.google.antigravity", "Antigravity"),
+        "dsh" => ("com.deepseek.dsh", "DeepSeek Harness"),
         _ => return Err("未知应用".into()),
     };
     #[cfg(target_os = "macos")]

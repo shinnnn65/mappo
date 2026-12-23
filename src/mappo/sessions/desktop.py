@@ -335,7 +335,41 @@ def _source(home, block):
     return _image(home, block)
 
 
+def _dsh_window(home, session, reader, cursor=""):
+    meta = session.get("meta") or {}
+    path = Path(meta.get("session_path") or "")
+    if not path.is_file():
+        detail = reader(home, session)
+        return {"summary": detail.get("summary") or "", "limitations": detail.get("limitations") or "",
+                "clipped": False, "messages": detail.get("messages") or [], "cursor": "",
+                "append": False, "_log": ""}
+    try:
+        info = path.stat()
+        token = f"{info.st_ino}:0:dsh:{info.st_mtime_ns}:{info.st_size}"
+    except OSError:
+        token = ""
+    if cursor and cursor == token:
+        return {"summary": "", "limitations": "", "clipped": False, "messages": [],
+                "cursor": token, "append": True, "_log": str(path)}
+    detail = reader(home, session)
+    messages = list(detail.get("messages") or [])
+    clipped = len(messages) > 100
+    messages = messages[-100:]
+    for index, item in enumerate(reversed(messages)):
+        item.setdefault("id", f"snapshot:{len(messages) - index - 1}")
+        clipped |= len(item["text"]) > 12000
+        item["text"] = item["text"][:12000]
+    return {
+        "summary": (detail.get("summary") or "")[:8000],
+        "limitations": detail.get("limitations") or "",
+        "clipped": clipped, "messages": messages, "cursor": token, "append": False,
+        "_log": str(path),
+    }
+
+
 def read_window(home, session, reader, cursor=""):
+    if session.get("agent") == "dsh":
+        return _dsh_window(home, session, reader, cursor)
     path = log_path(session)
     if not path and session["agent"] == "cursor":
         path = _find_cursor_transcript(home, session["session_id"], session.get("roots"), search_projects=True)

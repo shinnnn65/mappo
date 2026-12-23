@@ -40,7 +40,7 @@ export function openAgent(event: MouseEvent, agent: string) {
 }
 export function pathMenu(event: MouseEvent, root: string, path = '') {
   show(event, [
-    ...agents.filter(agent => !path || agent !== 'codex').map(agent => ({
+    ...agents.filter(agent => !path || (agent !== 'codex' && agent !== 'dsh')).map(agent => ({
       title:'用 ' + label(agent) + ' 打开', run: () => launch(agent,root,path)
     })),
     { title:'在文件管理器中显示', run: () => reveal(root,path) },

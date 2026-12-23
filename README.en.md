@@ -32,7 +32,7 @@
 Modern AI-assisted development scatters projects across **5–8 Coding Agents and editors**, multiple local clones, Git worktrees, and temporary sandboxes:
 
 - **One local map across all tools**: Aggregates Codex, Cursor, Claude Code, Antigravity (Desktop / IDE / CLI), CodeBuddy CN, WorkBuddy, DeepSeek Harness, VS Code, Trae, and editor extensions — ordering every project's tools by real `last_activity`.
-- **Read-only cross-agent session handoff**: List recent sessions across **Codex, Antigravity, Cursor, and CodeBuddy**, paste any reference (`codex://threads/...`, `codex resume ...`, `conversation://...`, `<agent>:<id>`), and export a denoised Markdown/JSON context (summary, recent turns, changed files, live Git state) — without ever writing to foreign databases.
+- **Read-only cross-agent session handoff**: List recent sessions across **Codex, Antigravity, Cursor, CodeBuddy, and DeepSeek Harness**, paste any reference (`codex://threads/...`, `codex resume ...`, `conversation://...`, `<agent>:<id>`), and export a denoised Markdown/JSON context (summary, recent turns, changed files, live Git state) — without ever writing to foreign databases.
 - **Safe hygiene, never `rm -rf`**: Finds gigabytes of rebuildable dependencies (`node_modules`, `.venv`, `target`, `.next`, contextual `dist`/`build`), groups duplicate clones of the same Git remote, runs an on-demand Git safety check before deleting whole directories, and moves everything to **macOS Trash** (reversible via Finder).
 - **Zero-dependency CLI + Agent Skills**: Runs on stock Python 3.9+ standard library, ships as a single-file `mappo.pyz`, and includes [`skills/mappo/SKILL.md`](skills/mappo/SKILL.md) (plus companion [`skills/project-value-audit/SKILL.md`](skills/project-value-audit/SKILL.md)) so any AI agent can query your workspaces and pick up sessions from other agents.
 
@@ -60,7 +60,7 @@ Modern AI-assisted development scatters projects across **5–8 Coding Agents an
     <tr>
       <td valign="top">
         <strong>Cross-Agent Session Handoff</strong><br><br>
-        On-demand Codex, Antigravity, Cursor &amp; CodeBuddy sessions with agent filters and one-click Copy Context / Copy Prompt.
+        On-demand Codex, Antigravity, Cursor, CodeBuddy &amp; DeepSeek Harness sessions with agent filters and one-click Copy Context / Copy Prompt.
       </td>
       <td>
         <img src="docs/screenshots/session-handoff.png" alt="Mappo Cross-Agent Session Handoff" width="100%">
@@ -173,7 +173,7 @@ mappo open <name-or-id> --with terminal
 mappo open <name-or-id> --with remote
 mappo open <name-or-id> --dry-run --json
 
-# Cross-agent sessions & read-only context handoff (Codex, Antigravity, Cursor, CodeBuddy)
+# Cross-agent sessions & read-only context handoff (Codex, Antigravity, Cursor, CodeBuddy, DeepSeek Harness)
 mappo sessions --limit 15
 mappo sessions --project my-app --json
 mappo handoff "codex://threads/01a2170d-4a3f-7893-80a8-73f1ab793f8a" --turns 6
