@@ -303,10 +303,11 @@ fn exchange(
                     files.insert(p["item"]["id"].to_string(), p["item"]["changes"].clone());
                 }
                 "item/agentMessage/delta" => {
-                    emit(json!({"type":"delta","item":p["itemId"],"text":p["delta"]}))
+                    emit(json!({"type":"delta","turn":turn,"item":p["itemId"],"text":p["delta"]}))
                 }
                 "item/completed" if p["item"]["type"] == "agentMessage" => {
-                    emit(json!({"type":"message","item":p["item"]["id"],"text":p["item"]["text"]}))
+                    emit(json!({"type":"message","turn":turn,"item":p["item"]["id"],
+                        "text":p["item"]["text"],"phase":p["item"]["phase"]}))
                 }
                 "turn/completed" => return Ok(json!({"status":p["turn"]["status"]})),
                 _ => {}
@@ -394,7 +395,9 @@ mod tests {
             json!({"id":3,"result":{"thread":info}}),
             json!({"id":4,"result":{"turn":{"id":"turn"}}}),
             json!({"method":"item/agentMessage/delta","params":{"threadId":"other","turnId":"turn","delta":"ignore"}}),
-            json!({"method":"item/agentMessage/delta","params":{"threadId":"sample","turnId":"turn","delta":"ok"}}),
+            json!({"method":"item/agentMessage/delta","params":{"threadId":"sample","turnId":"turn","itemId":"reply","delta":"ok"}}),
+            json!({"method":"item/completed","params":{"threadId":"sample","turnId":"turn",
+                "item":{"id":"reply","type":"agentMessage","phase":"commentary","text":"okay"}}}),
             approval,
         ] {
             tx.send(InputEvent::Server(msg)).unwrap();
@@ -425,9 +428,12 @@ mod tests {
         assert_eq!(requests[5]["result"]["decision"], "decline");
         assert_eq!(requests[6]["method"], "turn/interrupt");
         let events = events.into_inner();
-        assert_eq!(events.len(), 4);
+        assert_eq!(events.len(), 5);
         assert_eq!(events[1]["text"], "ok");
-        assert_eq!(events[2]["type"], "approval");
+        assert_eq!(events[1]["turn"], "turn");
+        assert_eq!(events[2]["item"], events[1]["item"]);
+        assert_eq!(events[2]["phase"], "commentary");
+        assert_eq!(events[3]["type"], "approval");
         assert!(check_thread(&info, "other", &cwd).is_err());
         let busy = json!({"id":"sample","cwd":cwd,"status":{"type":"active"}});
         assert!(check_thread(&busy, "sample", &cwd).is_err());

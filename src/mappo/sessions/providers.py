@@ -41,6 +41,7 @@ _NOISE_PREFIXES = (
     "<manually_attached_skills>",
     "<attached_files>",
     "# AGENTS.md instructions for ",
+    "# AGENTS.md instructions\n\n<INSTRUCTIONS>",
 )
 _SLUG_RE = re.compile(r"[^A-Za-z0-9]+")
 

@@ -199,17 +199,28 @@ def _message(role, content):
         return {"role": role, "text": text, "images": images[:12]}
 
 
-def _record(agent, row):
+def _with_identity(message, source, turn=""):
+    if not message:
+        return
+    for key, value in (("turn", source.get("turn_id") or turn), ("item", source.get("id"))):
+        if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,256}", value):
+            message[key] = value
+    if source.get("phase") in ("commentary", "final_answer"):
+        message["phase"] = source["phase"]
+    return message
+
+
+def _record(agent, row, turn):
     if agent == "codex":
         payload = row.get("payload")
         if row.get("type") == "response_item" and isinstance(payload, dict) and payload.get("type") == "message":
-            return _message(payload.get("role"), payload.get("content"))
+            return _with_identity(_message(payload.get("role"), payload.get("content")), payload, turn)
     elif agent == "cursor":
         value = row.get("message")
-        return _message(row.get("role"), value.get("content") if isinstance(value, dict) else value)
+        return _with_identity(_message(row.get("role"), value.get("content") if isinstance(value, dict) else value), row)
     elif agent == "antigravity":
         role = {"USER_INPUT": "user", "PLANNER_RESPONSE": "assistant"}.get(row.get("type"))
-        return _message(role, row.get("content"))
+        return _with_identity(_message(role, row.get("content")), row)
 
 
 def _fingerprint(stream, offset):
@@ -222,11 +233,15 @@ def _window(path, agent, cursor):
     with path.open("rb") as stream:
         info = os.fstat(stream.fileno())
         offset = 0
+        context = []
+        turn = ""
         if cursor:
-            inode, start, mark, _, _ = cursor.split(":")
+            inode, start, mark, _, _, *context = cursor.split(":")
             if int(inode) == info.st_ino and 0 <= int(start) <= info.st_size and mark == _fingerprint(stream, int(start)):
                 offset = int(start)
         append = bool(offset) and info.st_size - offset <= WINDOW
+        if append and context:
+            turn = context[0]
         start = offset if append else max(0, info.st_size - WINDOW)
         stream.seek(start)
         data = stream.read(WINDOW)
@@ -241,15 +256,28 @@ def _window(path, agent, cursor):
         next_offset = start + end
         token = f"{info.st_ino}:{next_offset}:{_fingerprint(stream, next_offset)}:{info.st_mtime_ns}:{info.st_size}"
     messages = []
-    for line in data[:end].splitlines():
+    position = start
+    for line in data[:end].splitlines(keepends=True):
+        offset = position
+        position += len(line)
         try:
             row = json.loads(line)
         except ValueError:
             continue
         if isinstance(row, dict):
-            message = _record(agent, row)
+            payload = row.get("payload")
+            if agent == "codex" and isinstance(payload, dict) and (
+                row.get("type") == "turn_context" or
+                (row.get("type") == "event_msg" and payload.get("type") == "task_started")
+            ):
+                value = payload.get("turn_id")
+                turn = value if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,256}", value) else ""
+            message = _record(agent, row, turn)
             if message:
+                message["id"] = f"log:{info.st_ino}:{offset}"
                 messages.append(message)
+    if turn:
+        token += ":" + turn
     return messages, token, append, start > 0 and not append
 
 
@@ -259,11 +287,12 @@ def _history(home, session):
     if not {"thread_id", "item_type", "item_json"}.issubset(columns):
         return []
     order = "rollout_ordinal DESC, rowid DESC" if "rollout_ordinal" in columns else "rowid DESC"
-    rows = _safe_query(db, f"""SELECT item_type, item_json FROM thread_items
+    turn_column = "turn_id" if "turn_id" in columns else "NULL"
+    rows = _safe_query(db, f"""SELECT rowid, item_type, item_json, {turn_column} FROM thread_items
         WHERE thread_id=? AND item_type IN ('userMessage','agentMessage')
         ORDER BY {order} LIMIT 101""", (session["session_id"],))
     messages = []
-    for kind, raw in reversed(rows):
+    for rowid, kind, raw, turn in reversed(rows):
         try:
             obj = json.loads(raw)
         except (ValueError, TypeError):
@@ -273,7 +302,8 @@ def _history(home, session):
         message = (_message("user", obj.get("content")) if kind == "userMessage"
                    else _message("assistant", obj.get("text")))
         if message:
-            messages.append(message)
+            message["id"] = f"db:{rowid}"
+            messages.append(_with_identity(message, obj, turn))
     return messages
 
 
@@ -283,9 +313,15 @@ def _merge_history(messages, history):
     # Match an ordered suffix so repeated prompts cannot borrow another turn's image.
     primary, secondary = (history, messages) if len(history) > len(messages) else (messages, history)
     pairs = list(zip(reversed(primary), reversed(secondary)))
-    if any((a["role"], a["text"]) != (b["role"], b["text"]) for a, b in pairs):
+    if any((a["role"], a["text"]) != (b["role"], b["text"]) or
+           (a.get("turn") and b.get("turn") and a["turn"] != b["turn"]) for a, b in pairs):
         return messages
     for item, other in pairs:
+        for key in ("turn", "item", "phase"):
+            if key in other:
+                item.setdefault(key, other[key])
+        if primary is history:
+            item["id"] = other["id"]
         item["images"] = [(a, b) for a, b in zip_longest(item["images"], other["images"], fillvalue={})]
     return primary
 
@@ -322,7 +358,8 @@ def read_window(home, session, reader, cursor=""):
     clipped |= len(messages) > 100
     messages = messages[-100:]
     budget = 10 * 1024 * 1024
-    for item in reversed(messages):
+    for index, item in enumerate(reversed(messages)):
+        item.setdefault("id", f"snapshot:{len(messages) - index - 1}")
         clipped |= len(item["text"]) > 12000
         item["text"] = item["text"][:12000]
         sources = []

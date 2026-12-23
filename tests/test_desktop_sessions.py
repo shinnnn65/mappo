@@ -36,6 +36,27 @@ class DesktopSessionsTest(unittest.TestCase):
         self.log.write_text(json.dumps({"type": "response_item", "payload": {
             "type": "message", "role": "user", "content": blocks}}) + "\n")
 
+    def test_message_identity_and_phase_survive_follow_and_reread(self):
+        def record(role, text, **fields):
+            return {"type": "response_item", "payload": {
+                "type": "message", "role": role, "content": text, **fields}}
+        rows = [
+            {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "t1"}},
+            record("user", "again"), record("assistant", "progress", phase="commentary", id="a"),
+        ]
+        self.log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        before = self.read()
+        with self.log.open("a") as stream:
+            stream.write(json.dumps(record("assistant", "done", phase="final_answer")) + "\n")
+        delta = self.read(before["cursor"])
+        messages = self.read()["messages"]
+        self.assertEqual(messages, before["messages"] + delta["messages"])
+        self.assertEqual([m["turn"] for m in messages], ["t1"] * 3)
+        self.assertEqual(len({m["id"] for m in messages}), 3)
+        self.assertEqual(messages[1]["item"], "a")
+        self.assertEqual(messages[1]["phase"], "commentary")
+        self.assertEqual(messages[2]["phase"], "final_answer")
+
     def test_embedded_images_and_expired_references(self):
         self.write_message([
             {"type": "input_text", "text": "# Files mentioned by the user:\n\n"

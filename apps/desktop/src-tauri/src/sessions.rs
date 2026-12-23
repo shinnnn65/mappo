@@ -35,7 +35,7 @@ impl Monitor {
                         let parts: Vec<_> = token.split(':').collect();
                         let nanos =
                             info.mtime() as i128 * 1_000_000_000 + info.mtime_nsec() as i128;
-                        if parts.len() == 5
+                        if matches!(parts.len(), 5 | 6)
                             && parts[0] == info.ino().to_string()
                             && parts[3] == nanos.to_string()
                             && parts[4] == info.len().to_string()
