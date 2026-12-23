@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconButton from './IconButton.vue'
 import { ref } from 'vue'
 import { workspaceName, current, rows, busy, refresh, previous, next, move, tabs, icons, tab, where, agents, label, incomplete, statusError, sessionRunCount } from './workbench'
 import { openAgent, workspaceMenu } from './menu'
@@ -21,7 +22,7 @@ function resize(event: PointerEvent) {
 <template>
   <header class="topbar" data-tauri-drag-region>
     <div class="topbar-left" data-tauri-drag-region>
-      <div class="nav-arrows">
+      <div class="nav-arrows icon-bar">
         <button class="icon-btn" data-tip="后退" :disabled="!previous.length" @click="move(false)"><Icon name="back"/></button>
         <button class="icon-btn" data-tip="前进" :disabled="!next.length" @click="move(true)"><Icon name="fwd"/></button>
       </div>
@@ -43,11 +44,13 @@ function resize(event: PointerEvent) {
         </button>
       </div>
       <span class="hairline-v"></span>
-      <button class="icon-btn" title="更多工作区操作" @click="workspaceMenu($event,current!)"><Icon name="more"/></button>
-      <button class="icon-btn" title="刷新当前工作区" :disabled="busy" :class="{'is-spinning':busy}" @click="refresh()"><Icon name="refresh"/></button>
+      <div class="icon-bar">
+        <button class="icon-btn" title="更多工作区操作" @click="workspaceMenu($event,current!)"><Icon name="more"/></button>
+        <button class="icon-btn" title="刷新当前工作区" :disabled="busy" :class="{'is-spinning':busy}" @click="refresh()"><Icon name="refresh"/></button>
+      </div>
     </div>
   </header>
-  <div v-if="statusError" class="warn">{{statusError}} <button class="link-btn" @click="refresh()">重试</button></div>
+  <div v-if="statusError" class="warn">{{statusError}} <IconButton icon="refresh" label="重试" @click="refresh()"/></div>
   <div class="content-slot">
     <Overview v-if="where.tab==='概览'"/>
     <div v-else class="split-view" :style="{'--mid': width+'px'}">

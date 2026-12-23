@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconButton from './IconButton.vue'
 import { computed, nextTick, watch } from 'vue'
 import ChangeNodes from './ChangeNodes.vue'
 import { changeTree } from './changeTree'
@@ -39,15 +40,17 @@ function remove(tree:Tree) {
 watch(selected, () => nextTick(() => document.querySelector('.change.is-active')?.scrollIntoView({block:'nearest'})),{immediate:true})
 </script>
 <template>
-  <div class="mid-head">
+  <div class="mid-head icon-bar">
     <strong>全部目录</strong><small>{{repos.length}} 个仓库</small>
     <span v-if="incomplete" class="warn" title="部分目录读取不完整">△</span>
-    <button class="icon-btn push" :aria-label="prefs.changeView==='tree'?'列表形式查看 · 点击切换为平铺':'平铺形式查看 · 点击切换为列表'"
-      :title="prefs.changeView==='tree'?'列表形式查看 · 点击切换为平铺':'平铺形式查看 · 点击切换为列表'"
-      :aria-pressed="prefs.changeView==='tree'" @click="toggleChangeView"><Icon :name="prefs.changeView==='tree'?'tree':'list'"/></button>
-    <button v-if="repos.length" class="icon-btn" :title="expanded?'全部折叠':'全部展开'" :aria-label="expanded?'全部折叠':'全部展开'" @click="foldAll">
-      <Icon :name="expanded?'collapseAll':'expandAll'"/>
-    </button>
+    <div class="icon-bar push">
+      <button class="icon-btn head-icon-btn" :aria-label="prefs.changeView==='tree'?'列表形式查看 · 点击切换为平铺':'平铺形式查看 · 点击切换为列表'"
+        :title="prefs.changeView==='tree'?'列表形式查看 · 点击切换为平铺':'平铺形式查看 · 点击切换为列表'"
+        :aria-pressed="prefs.changeView==='tree'" @click="toggleChangeView"><Icon :name="prefs.changeView==='tree'?'tree':'list'"/></button>
+      <button v-if="repos.length" class="icon-btn head-icon-btn" :title="expanded?'全部折叠':'全部展开'" :aria-label="expanded?'全部折叠':'全部展开'" @click="foldAll">
+        <Icon :name="expanded?'collapseAll':'expandAll'"/>
+      </button>
+    </div>
   </div>
   <div class="mid-body changes-body">
     <p class="empty" v-if="!repos.length">{{busy?'正在读取变更…':'没有 Git 仓库'}}</p>
@@ -81,7 +84,7 @@ watch(selected, () => nextTick(() => document.querySelector('.change.is-active')
               <span class="wt-branch truncate">{{branchLabel(t)}}</span>
               <span class="wt-count push" :class="{'is-zero':!t.changes.length && !t.partial}">{{t.changes.length}}{{t.partial?'+':''}}</span>
             </button>
-            <div v-if="t.error || t.partial" class="warn wt-warn">{{t.error || '部分结果'}} <button class="link-btn" @click="refresh()">重试</button></div>
+            <div v-if="t.error || t.partial" class="warn wt-warn">{{t.error || '部分结果'}} <IconButton icon="refresh" label="重试" @click="refresh()"/></div>
             <div v-if="!folded.has(t.root) && t.changes.length" class="wt-changes">
               <template v-for="group in groups" :key="group">
                 <template v-if="t.changes.some(c=>c.group===group)">

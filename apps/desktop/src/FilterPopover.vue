@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconButton from './IconButton.vue'
 import { ref, watch, nextTick } from 'vue'
 import { menu } from './menu'
 import { settings } from './workbench'
@@ -52,7 +53,7 @@ watch(open, (visible, _, cleanup) => {
   <button ref="trigger" class="icon-btn" :class="{'is-active':open || active}" aria-haspopup="dialog"
     :aria-expanded="open" :aria-label="label" :title="label" @click="toggle"><Icon name="filter"/></button>
   <div v-if="open" ref="panel" class="filter-popover" role="dialog" :aria-label="label" tabindex="-1" :style="position">
-    <header><strong>{{label}}</strong><button class="link-btn" :disabled="!active" @click="$emit('clear')">清除筛选</button></header>
+    <header><strong>{{label}}</strong><IconButton icon="reset" label="清除筛选" :disabled="!active" @click="$emit('clear')"/></header>
     <slot/>
   </div>
 </template>

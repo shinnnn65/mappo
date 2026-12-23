@@ -113,7 +113,7 @@ onMounted(() => {
     <Settings v-if="settings" />
     <aside v-show="!settings" class="sidebar">
       <div class="sidebar-chrome" data-tauri-drag-region><small>MAPPO</small></div>
-      <div class="sidebar-search-row">
+      <div class="sidebar-search-row icon-bar">
         <div class="search-box"><Icon name="search" />
           <input ref="box" placeholder="搜索工作区" v-model="search">
           <button v-if="search" aria-label="清空搜索" @click="search=''"><Icon name="xmark"/></button>
@@ -146,7 +146,11 @@ onMounted(() => {
       </div>
       <WorkspaceGroups/>
       <p v-if="discoveryError" class="warn">{{ discoveryError }}</p>
-      <div class="sidebar-footer"><button class="footer-btn" @click="settings='常规'"><Icon name="gear"/>设置</button></div>
+      <div class="sidebar-footer">
+        <button class="footer-btn" :class="{'is-active':settings}" title="设置（⌘ / Ctrl + ,）" @click="settings='常规'">
+          <Icon name="gear"/>设置
+        </button>
+      </div>
     </aside>
     <div class="grip sidebar-grip" @pointerdown="resizeSidebar"></div>
     <div v-show="!settings" class="main-card">

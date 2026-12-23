@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconButton from './IconButton.vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { confirmAction, show, workspaceMenu, type Action } from './menu'
 import {
@@ -167,8 +168,8 @@ watch(current, async item => {
           <button class="icon-btn ws-more" :aria-label="workspaceName(w)+' 的更多操作'" title="更多操作"
             @click="workspaceMenu($event,w)"><Icon name="more"/></button>
         </div>
-        <button v-if="group.space.id!==defaultSpace && !group.space.members.length" class="link-btn space-add"
-          @click="edit('管理工作区',group.space)"><Icon name="plus"/>添加工作区</button>
+        <IconButton v-if="group.space.id!==defaultSpace && !group.space.members.length" class="space-add"
+          icon="plus" label="添加工作区" @click="edit('管理工作区',group.space)"/>
       </template>
     </section>
     <p v-if="!visibleWorkspaces.length" class="empty">{{ discovering ? '正在发现工作区…' : '未找到工作区' }}</p>

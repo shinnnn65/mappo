@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'vite'
 import { createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
@@ -508,6 +509,27 @@ test('change view replaces only files inside state panels and preserves outer se
   }
   assert.match(flat, /file-dir/)
   assert.doesNotMatch(flat, /tree-folder/)
+})
+
+test('icon buttons and groups share one set of sizing and spacing tokens', async () => {
+  const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8')
+  for (const token of ['--icon-btn-w', '--icon-btn-h', '--icon-group-gap', '--icon-group-gap-loose']) {
+    assert.match(css, new RegExp(`${token}:`))
+  }
+  assert.match(css, /\.icon-btn\s*\{[^}]*width:\s*var\(--icon-btn-w\)[^}]*height:\s*var\(--icon-btn-h\)/s)
+  assert.match(css, /\.icon-bar\s*\{[^}]*gap:\s*var\(--icon-group-gap\)/s)
+  assert.doesNotMatch(css, /\.head-icon-btn\s*\+\s*\.head-icon-btn[^{]*margin-left:\s*-\d/)
+  const sources = ['App.vue', 'Changes.vue', 'Preview.vue', 'WorkspaceView.vue']
+    .map(file => readFile(new URL(`../src/${file}`, import.meta.url), 'utf8'))
+  for (const source of await Promise.all(sources)) assert.match(source, /icon-bar/)
+  const app = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
+  assert.match(app, /class="footer-btn"[\s\S]*?<Icon name="gear"\/>设置/)
+  assert.match(css, /\.footer-btn\s*\{[^}]*gap:\s*8px/s)
+  const { default: RunStatus } = await vite.ssrLoadModule('/src/RunStatus.vue')
+  const loading = await renderToString(h(RunStatus, {status:'running'}))
+  assert.match(loading, /class="run-loading"/)
+  assert.match(css, /\.session-item\.is-active \.run-loading\s*\{[^}]*border-top-color:\s*var\(--selected-fg\)/s)
+  assert.doesNotMatch(css, /\.session-item\.is-active \.run-loading\s*\{[^}]*background:\s*var\(--accent\)/s)
 })
 
 test('late events cannot resurrect a finished turn or clear the next turn, roots recover without cwd', async t => {

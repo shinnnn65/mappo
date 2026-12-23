@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IconButton from './IconButton.vue'
 import { computed, ref, watch } from 'vue'
 import { request, nameOf } from './bridge'
 import { busy, current, where, treeAt, rows, selected, step, browse, select, fullPath, copy, repos, go, revision, incomplete } from './workbench'
@@ -60,25 +61,19 @@ function compare(event:MouseEvent) {
               <span class="truncate">{{tree.linked?'工作树 · ':''}}{{tree.branch}}</span><Icon name="chevDown"/>
             </button>
           </template>
-          <div class="push flex" v-if="diff">
+          <div class="push flex icon-bar" v-if="diff">
             <small>{{ selected+1 }} / {{rows.length}}</small>
             <button class="icon-btn" title="上一项 K" :disabled="selected<1" @click="step(-1)"><Icon name="back"/></button>
             <button class="icon-btn" title="下一项 J" :disabled="selected+1>=rows.length" @click="step(1)"><Icon name="fwd"/></button>
           </div>
-          <button v-else class="action-btn push" :class="{'is-done':copied}" @click="copyPath"><Icon :name="copied?'check':'copy'"/>{{copied?'已复制':'复制路径'}}</button>
         </div>
         <small v-if="tree?.linked" class="truncate">当前分支　{{members.filter(t=>!t.linked).map(t=>t.branch).join(' · ')}}</small>
-        <div class="flex">
+        <div class="flex icon-bar">
           <span class="detail-title grow" :title="file">{{where.path}}</span>
-          <template v-if="diff">
-            <button class="link-btn" :disabled="rows[selected]?.change.status==='D'" @click="browse(where.root,where.path)">查看文件</button>
-            <button class="action-btn" :class="{'is-done':copied}" @click="copyPath">
-              <span class="icon-swap"><span class="i-base"><Icon name="copy"/></span><span class="i-done"><Icon name="check"/></span></span>
-              {{copied?'已复制':'复制路径'}}
-            </button>
-          </template>
-          <button v-if="markdown" class="action-btn" @click="source=!source">{{source?'预览':'源码'}}</button>
-          <button v-if="!diff && matches.length" class="link-btn" @click="compare">查看差异</button>
+          <IconButton v-if="diff" icon="doc" label="查看文件" :disabled="rows[selected]?.change.status==='D'" @click="browse(where.root,where.path)"/>
+          <IconButton v-if="markdown" :icon="source?'preview':'source'" :label="source?'预览':'源码'" @click="source=!source"/>
+          <IconButton v-if="!diff && matches.length" icon="diff" label="查看差异" @click="compare"/>
+          <IconButton :icon="copied?'check':'copy'" :label="copied?'已复制':'复制路径'" :class="{'is-done':copied}" @click="copyPath"/>
           <button class="icon-btn" title="文件操作" @click="pathMenu($event,where.root,where.path)"><Icon name="more"/></button>
         </div>
         <div class="flex" v-if="diff">
@@ -91,7 +86,7 @@ function compare(event:MouseEvent) {
       <div v-else class="empty">{{message || (diff?'没有文本差异':'空文件')}}</div>
       <small v-if="preview?.clipped" class="warn">预览已截断，统计仅含可见内容</small>
       <div class="mid-footer"><span class="truncate" :title="where.root">{{where.root}}</span>
-        <button class="link-btn" @click="go({tab:'会话',filter:where.root,session:''})"><Icon name="chat"/>相关会话</button>
+        <IconButton icon="chat" label="相关会话" @click="go({tab:'会话',filter:where.root,session:''})"/>
       </div>
     </template>
     <div class="empty" v-else>{{!diff?'选择文件':busy?'正在读取变更…':incomplete?'部分目录未能完整读取':'暂无变更'}}</div>

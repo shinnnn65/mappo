@@ -37,4 +37,11 @@ defineProps<{ name: string }>()
   <svg v-else-if="name === 'xmark'" aria-hidden="true" viewBox="0 0 12 12" width="10" height="10"><path d="m3 3 6 6M9 3 3 9"/></svg>
   <svg v-else-if="name === 'list'" aria-hidden="true" viewBox="0 0 20 20" width="14" height="14"><path d="M7 5h9M7 10h9M7 15h9M4 5h.01M4 10h.01M4 15h.01"/></svg>
   <svg v-else-if="name === 'tree'" aria-hidden="true" viewBox="0 0 20 20" width="14" height="14"><path d="M4 4v12M4 7h4M4 12h4"/><rect x="9" y="4.5" width="7" height="5" rx="1"/><rect x="9" y="10.5" width="7" height="5" rx="1"/></svg>
+  <svg v-else-if="name === 'send'" aria-hidden="true" viewBox="0 0 20 20" width="18" height="18"><path stroke-width="2.1" d="M10 16V4m-5.5 5.5L10 4l5.5 5.5"/></svg>
+  <svg v-else-if="name === 'stop'" aria-hidden="true" viewBox="0 0 20 20" width="18" height="18"><rect x="4" y="4" width="12" height="12" rx="2.2" fill="currentColor" stroke="none"/></svg>
+  <svg v-else-if="name === 'external'" aria-hidden="true" viewBox="0 0 20 20" width="16" height="16"><path d="M11 3h6v6M17 3l-8 8M8 4H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/></svg>
+  <svg v-else-if="name === 'source'" aria-hidden="true" viewBox="0 0 20 20" width="16" height="16"><path d="M6 6l-4 4 4 4m8-8 4 4-4 4M12 3 8 17"/></svg>
+  <svg v-else-if="name === 'preview'" aria-hidden="true" viewBox="0 0 20 20" width="16" height="16"><path d="M1.5 10Q10-2 18.5 10 10 22 1.5 10Z"/><circle cx="10" cy="10" r="2.6"/></svg>
+  <svg v-else-if="name === 'diff'" aria-hidden="true" viewBox="0 0 20 20" width="16" height="16"><rect x="1.5" y="3" width="17" height="14" rx="2"/><path d="M10 3v14M4 10h3.5m5 0H16m-1.75-1.75v3.5"/></svg>
+  <svg v-else-if="name === 'reset'" aria-hidden="true" viewBox="0 0 20 20" width="16" height="16"><path d="M4 8a6.5 6.5 0 1 1 .7 6M3.5 3.5V8H8"/></svg>
 </template>
