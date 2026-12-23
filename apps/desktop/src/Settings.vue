@@ -4,13 +4,14 @@ import { request, type HookConfig, type Workspace } from './bridge'
 import { settings, saved, detected, workspaceName, current, workspaces, openWorkspace, revealWorkspace, prefs, defaults, choose, edit, discover, discovering,
   agents, label, tabs, toast, configPath, hookReceipts, clearHookState } from './workbench'
 import { confirmAction } from './menu'
+import AgentIcon from './AgentIcon.vue'
 const query = ref('')
 const sections = [
   ['常规','sliders','默认应用、变更显示与文件监听','默认 刷新 恢复 工作区 视图 变更 列表 平铺 文件树 agent cursor codex antigravity'],
   ['外观','sun','窗口主题与会话阅读字号','浅色 深色 跟随系统 字体 对话 appearance theme'],
   ['键盘快捷键','grid','应用内的键盘操作','搜索 前进 后退 设置 刷新 shortcut'],
-  ['Agent 集成','chat','在本机接收会话运行状态','hooks codex cursor antigravity'],
-  ['工作区','folder','已保存的工作区与本地目录扫描','导入 编辑 移除 workspace'],
+  ['Agent Hooks','chat','按应用管理会话状态 Hooks','agent hooks 集成 capability 能力 支持 会话 codex cursor antigravity codebuddy'],
+  ['工作区','folder','已保存的工作区与本地目录扫描','导入 编辑 移除 workspace 会话 能力 agent'],
   ['隐私与存储','shield','本地配置、数据和偏好','清除 缓存 重置 privacy'],
   ['关于','info','Mappo 版本与架构','about']
 ]
@@ -30,7 +31,7 @@ const expanded = reactive(new Set<string>())
 function expand(agent:string) {
   if (expanded.has(agent)) return expanded.delete(agent)
   expanded.add(agent)
-  void syncHook(agent)
+  if (!hooks[agent] && !pending.has(agent)) void syncHook(agent)
 }
 function timestamp(agent:string, event:HookConfig['events'][number]) {
   return Math.max(hookReceipts.get(agent+':'+event.name) || 0, event.received || 0)
@@ -50,6 +51,13 @@ function hookSummary(agent:string) {
 }
 const pending = reactive(new Set<string>())
 const hookErrors = reactive<Record<string, string>>({})
+const installed = (agent:string) => !!hooks[agent]?.events.some(event => event.installed)
+// 桌面端「会话」与 hooks.py 均只覆盖 agents（cursor/codex/antigravity）。
+// 会话读取另在 CLI / Web 支持 CodeBuddy；续聊目前只有 Codex 走 App Server。
+const capabilities = computed(() => agents.map(agent => ({
+  agent, name: label(agent,false),
+  sessions: true, send: agent === 'codex', hooks: true
+})))
 async function syncHook(agent:string, enabled?:boolean) {
   if (pending.has(agent)) return
   pending.add(agent)
@@ -57,15 +65,30 @@ async function syncHook(agent:string, enabled?:boolean) {
   try {
     hooks[agent] = await request(enabled === undefined ? 'hookStatus' : 'configureHook','',{agent,enabled})
     if (enabled) expanded.add(agent)
-    if (enabled === false) clearHookState(agent)
+    if (enabled === false) {
+      clearHookState(agent)
+      expanded.delete(agent)
+    }
   } catch (error) {
     hookErrors[agent] = String(error)
   } finally {
     pending.delete(agent)
   }
 }
+async function removeHook(agent:string) {
+  await syncHook(agent,false)
+  if (!hookErrors[agent]) {
+    expanded.delete(agent)
+    toast('已移除 '+label(agent,false)+' 的 Mappo 注入')
+  }
+}
+function confirmRemove(agent:string) {
+  confirmAction('移除 '+label(agent,false)+' 的注入？',
+    '从 '+hooks[agent]?.path+' 中删除 Mappo 写入的全部 Hooks 条目并清除本机状态快照，其他应用的 Hooks 不受影响，之后可重新开启。',
+    () => removeHook(agent))
+}
 watch(settings, name => {
-  if (name === 'Agent 集成') agents.forEach(agent => syncHook(agent))
+  if (name === 'Agent Hooks') agents.forEach(agent => syncHook(agent))
 }, {immediate:true})
 function forget(w:Workspace) {
   confirmAction('移除工作区？','仅从已保存列表中移除「'+workspaceName(w)+'」，保留本地目录和文件。',async () => {
@@ -129,7 +152,7 @@ function reset() {
         <div class="settings-card" v-else-if="settings==='键盘快捷键'">
           <div v-for="[name,key] in shortcuts" :key="name" class="settings-row"><strong>{{name}}</strong><kbd>{{key}}</kbd></div>
         </div>
-        <template v-else-if="settings==='Agent 集成'">
+        <template v-else-if="settings==='Agent Hooks'">
           <div class="settings-card">
             <section v-for="agent in agents" :key="agent" class="hook-group">
               <div class="settings-row">
@@ -150,10 +173,14 @@ function reset() {
                   </span>
                 </div>
                 <small v-if="hooks[agent]?.enabled">{{agent==='codex'?'未收到事件时，请在 Codex 审核并信任 Hooks。':'未收到事件时，请重新打开应用再试。'}}</small>
+                <div v-if="installed(agent)" class="hook-actions">
+                  <span>关闭开关或移除注入都会从配置文件中删除 Mappo 条目。</span>
+                  <button class="action-btn danger" :disabled="pending.has(agent)" @click="confirmRemove(agent)">移除注入</button>
+                </div>
               </div>
             </section>
           </div>
-          <p class="sub">展开查看 Mappo 的监听项。开关只管理对应应用 hooks.json 中的 Mappo 命令。本机短期保留会话标识、路径和运行状态，不保存正文。每项只记录最近一次接收时间，关闭时清除。</p>
+          <p class="sub">展开查看 Mappo 的监听项。开启时把 Mappo 命令注入对应应用的 hooks.json；关闭或「移除注入」会删除 Mappo 写入的条目，保留其他 Hooks。本机短期保留会话标识、路径和运行状态，不保存正文。每项只记录最近一次接收时间，关闭时清除。</p>
           <p class="sub">仅在本机处理会话标识、目录、事件、时间和状态，不记录对话正文。重启时最多恢复最近 15 分钟的活跃状态。</p>
         </template>
         <template v-else-if="settings==='工作区'">
@@ -163,6 +190,18 @@ function reset() {
               <button class="action-btn" @click="choose">选择目录…</button>
               <button class="action-btn" :disabled="discovering" @click="discover">重新扫描</button>
             </div>
+          </div>
+          <div class="settings-card">
+            <div class="settings-row"><div><strong>支持的应用</strong><span>Mappo 可扫描的 Agent 及其会话、续聊与 Hooks 能力</span></div></div>
+            <div class="capability-row" v-for="item in capabilities" :key="item.agent">
+              <div class="capability-agent"><AgentIcon :agent="item.agent" :size="18"/><strong>{{item.name}}</strong></div>
+              <div class="capability-tags">
+                <span class="capability-tag" :class="{'is-muted':!item.sessions}">会话 {{item.sessions ? '✓' : '—'}}</span>
+                <span class="capability-tag" :class="{'is-muted':!item.send}">续聊 {{item.send ? '✓' : '—'}}</span>
+                <span class="capability-tag" :class="{'is-muted':!item.hooks}">Hooks {{item.hooks ? '✓' : '—'}}</span>
+              </div>
+            </div>
+            <div class="settings-row support-note"><span>「会话」可在会话页浏览历史，「续聊」可从 Mappo 直接向原 Codex 会话发送，「Hooks」可接收运行状态。CLI / Web 的会话交接还支持 CodeBuddy；工作区扫描另覆盖 Claude Code、CodeBuddy、WorkBuddy、DeepSeek Harness、VS Code、Trae 等更多工具。</span></div>
           </div>
           <div class="settings-card">
             <div v-for="w in saved" :key="w.id" class="settings-row">

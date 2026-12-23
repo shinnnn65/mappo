@@ -562,6 +562,11 @@ test('icon buttons and groups share one set of sizing and spacing tokens', async
   const app = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
   assert.match(app, /class="footer-btn"[\s\S]*?<Icon name="gear"\/>设置/)
   assert.match(css, /\.footer-btn\s*\{[^}]*gap:\s*8px/s)
+  const icons = await readFile(new URL('../src/Icon.vue', import.meta.url), 'utf8')
+  const gear = icons.match(/name === 'gear'([\s\S]*?)\/svg>/)?.[0] ?? ''
+  assert.match(gear, /<circle[^>]*r="2\.3"/)
+  assert.match(gear, /L11\.44 2\.74/)
+  assert.doesNotMatch(gear, /M10 3v1\.8/)
   const { default: RunStatus } = await vite.ssrLoadModule('/src/RunStatus.vue')
   const loading = await renderToString(h(RunStatus, {status:'running'}))
   assert.match(loading, /class="run-loading"/)

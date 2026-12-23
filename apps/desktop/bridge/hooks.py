@@ -211,15 +211,30 @@ def _update(config, agent, action):
     hooks = config.get(key, {})
     if not isinstance(hooks, dict):
         raise ValueError
+    removing = action in ("disable", "remove")
     found = 0
     for event in EVENTS[agent]:
         entries = hooks.get(event, [])
         if not isinstance(entries, list):
             raise ValueError
         item = handler(agent, event)
+        if action == "remove":
+            # Remove every managed entry, including ones written by an older
+            # build whose command path no longer matches this installation,
+            # and the legacy Antigravity matcher form.
+            legacy = {"hooks": item["hooks"]} if agent == "antigravity" and "matcher" in item else None
+            remaining = [entry for entry in entries
+                         if not _managed(agent, entry) and entry != legacy]
+            if remaining != entries:
+                found += 1
+                if remaining:
+                    hooks[event] = remaining
+                else:
+                    hooks.pop(event, None)
+            continue
         if agent == "antigravity" and "matcher" in item:
             legacy = {"hooks": item["hooks"]}
-            if action != "status":
+            if removing:
                 entries = [entry for entry in entries if entry != legacy]
                 if entries:
                     hooks[event] = entries
@@ -238,17 +253,43 @@ def _update(config, agent, action):
     if agent == "antigravity":
         if action == "enable":
             hooks["enabled"] = True
-        elif action == "disable" and hooks == {"enabled": True} and found:
+        elif removing and hooks == {"enabled": True}:
             hooks.clear()
         elif action == "status" and hooks.get("enabled") is not True:
             return False
+    if action == "remove":
+        if not hooks:
+            config.pop(key, None)
+        return found > 0
     if action == "enable":
         config[key] = hooks
         if agent == "cursor":
             config.setdefault("version", 1)
-    elif action == "disable" and not hooks:
+    elif removing and not hooks:
         config.pop(key, None)
     return found == len(EVENTS[agent])
+
+
+def _managed(agent, entry):
+    """Recognise a Mappo entry regardless of the installed command path."""
+    if not isinstance(entry, dict):
+        return False
+    command = entry.get("command")
+    if command is None:
+        inner = entry.get("hooks")
+        if isinstance(inner, list) and len(inner) == 1 and isinstance(inner[0], dict):
+            command = inner[0].get("command")
+    return isinstance(command, str) and (" " + GROUP + " " + agent + " ") in command
+
+
+def _managed_any(config, agent):
+    """Whether the group still holds a Mappo entry written by another build."""
+    group = config.get(GROUP if agent == "antigravity" else "hooks", {})
+    if not isinstance(group, dict):
+        return False
+    return any(_managed(agent, entry)
+               for name in EVENTS[agent] for entry in group.get(name, [])
+               if isinstance(group.get(name), list))
 
 
 def describe(config, agent):
@@ -280,9 +321,14 @@ def configure(home, agent, action):
     enabled = _update(config, agent, action)
     if action == "status":
         return enabled
-    if (action == "disable" and previous is None) or (previous is not None and json.loads(previous) == config):
-        if action == "disable":
+    if previous is None and action in ("disable", "remove"):
+        recent_events(home, clear=agent)
+        return False
+    if previous is not None and json.loads(previous) == config:
+        if action in ("disable", "remove"):
             recent_events(home, clear=agent)
+        if action == "remove":
+            return _managed_any(config, agent)
         return enabled
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as output:
@@ -296,8 +342,10 @@ def configure(home, agent, action):
             os.replace(temp, path)
         finally:
             temp.unlink(missing_ok=True)
-    if action == "disable":
+    if action in ("disable", "remove"):
         recent_events(home, clear=agent)
+    if action == "remove":
+        return bool(enabled)
     return action == "enable"
 
 

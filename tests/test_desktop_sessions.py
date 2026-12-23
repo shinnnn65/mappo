@@ -315,3 +315,44 @@ class DesktopSessionsTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     configure(home, agent, "enable")
                 self.assertEqual(path.read_text(), "invalid")
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS desktop hooks")
+    def test_remove_hooks_strips_every_mappo_entry_and_keeps_other_hooks(self):
+        hooks = runpy.run_path(str(BRIDGE / "hooks.py"))
+        configure = hooks["configure"]
+        handler = hooks["handler"]
+        group = hooks["GROUP"]
+        for agent, rel in hooks["FILES"].items():
+            with tempfile.TemporaryDirectory() as folder:
+                home = Path(folder).resolve()
+                path = home / rel
+                path.parent.mkdir(parents=True)
+                initial = ({"unrelated": {"enabled": True}} if agent == "antigravity" else
+                           {"hooks": {"Stop": [{"command": "existing"}]}, "version": 1})
+                path.write_text(json.dumps(initial))
+                self.assertTrue(configure(home, agent, "enable"))
+                config = json.loads(path.read_text())
+                key = group if agent == "antigravity" else "hooks"
+                event = hooks["EVENTS"][agent][0]
+                legacy = json.loads(json.dumps(handler(agent, event)))
+
+                def relocate(node):
+                    if isinstance(node, dict):
+                        for k, value in node.items():
+                            if k == "command" and isinstance(value, str) and group in value:
+                                node[k] = value.replace("bridge/hooks.py", "old-build/hooks.py")
+                            else:
+                                relocate(value)
+                    elif isinstance(node, list):
+                        for value in node:
+                            relocate(value)
+
+                relocate(legacy)
+                config[key].setdefault(event, []).append(legacy)
+                if agent == "antigravity":
+                    config[group].setdefault(event, []).append({"hooks": [legacy]})
+                path.write_text(json.dumps(config))
+                self.assertTrue(configure(home, agent, "remove"))
+                self.assertEqual(json.loads(path.read_text()), initial)
+                self.assertFalse(configure(home, agent, "remove"))
+                self.assertEqual(json.loads(path.read_text()), initial)
