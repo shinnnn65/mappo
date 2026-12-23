@@ -210,6 +210,32 @@ class DesktopSessionsTest(unittest.TestCase):
         self.assertEqual(list(db.parent.iterdir()), [db])
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS desktop hooks")
+    def test_hook_snapshot_recovery_expiration_and_out_of_order_events(self):
+        hooks = runpy.run_path(str(BRIDGE / "hooks.py"))
+        recent = hooks["recent_events"]
+        start = hooks["event_data"]("cursor", "beforeSubmitPrompt", {
+            "conversation_id": "demo", "workspace_roots": ["/demo"], "generation_id": "first"})
+        state = self.home / ".config/mappo/hooks-state.json"
+        state.parent.mkdir(parents=True)
+        state.write_text("broken")
+        recent(self.home, dict(start, prompt="secret"))
+        self.assertEqual(recent(self.home), [start])
+        self.assertNotIn("secret", state.read_text())
+        self.assertEqual(state.stat().st_mode & 0o777, 0o600)
+        stop = dict(start, hook="stop", status="completed", roots=[], time=start["time"] + 1)
+        recent(self.home, stop)
+        recent(self.home, dict(start, time=start["time"] + 2))
+        self.assertEqual(recent(self.home), [dict(stop, roots=["/demo"])])
+        second = dict(start, turn="second", time=start["time"] + 3)
+        recent(self.home, second)
+        recent(self.home, dict(stop, time=start["time"] + 4))
+        self.assertEqual(recent(self.home), [second])
+        state.write_text(json.dumps([dict(start, time=start["time"]-901000),
+                                     dict(stop, time=start["time"]-121000)]))
+        self.assertEqual(recent(self.home), [])
+        self.assertEqual(json.loads(state.read_text())["events"], [])
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS desktop hooks")
     def test_optional_hooks_round_trip_and_local_delivery(self):
         hooks = runpy.run_path(str(BRIDGE / "hooks.py"))
         configure = hooks["configure"]
@@ -218,6 +244,8 @@ class DesktopSessionsTest(unittest.TestCase):
                    "workspacePaths": ["file:///workspace/hello%20world", "file://server/remote"],
                    "transcriptPath":"/demo/.gemini/antigravity-ide/brain/sample/log.jsonl"}
         self.assertEqual(event("antigravity", "Stop", payload)["status"], "running")
+        self.assertEqual(event("antigravity", "Stop", dict(payload, fullyIdle=True,
+                                                           continuationActive=True))["status"], "completed")
         self.assertEqual(event("antigravity", "Stop", payload)["variant"], "ide")
         self.assertEqual(event("antigravity", "Stop", payload)["roots"], ["/workspace/hello world"])
         self.assertEqual(event("antigravity", "PreToolUse", payload)["status"], "waitingInput")
@@ -246,15 +274,42 @@ class DesktopSessionsTest(unittest.TestCase):
                 self.assertTrue(configure(home, agent, "enable"))
                 self.assertEqual(path.read_bytes(), first)
                 self.assertTrue(configure(home, agent, "status"))
-                command = hooks["handler"](agent, hooks["EVENTS"][agent][0])
-                command = command.get("hooks", [command])[0]["command"]
-                raw = subprocess.check_output(shlex.split(command), env=dict(os.environ, HOME=str(home)),
-                                              input=b'{"session_id":"sample","prompt":"private"}')
-                self.assertEqual(json.loads(raw), {})
-                data = channel.recv(4096)
-                self.assertNotIn(b"private", data)
-                self.assertEqual(json.loads(data)["agent"], agent)
+                details = configure(home, agent, "details")
+                self.assertTrue(details["enabled"])
+                self.assertEqual(details["path"], "~/" + rel)
+                self.assertEqual([e["name"] for e in details["events"] if e["installed"]], list(hooks["EVENTS"][agent]))
+                partial = json.loads(first)
+                group = partial[hooks["GROUP"] if agent == "antigravity" else "hooks"]
+                del group[hooks["EVENTS"][agent][0]]
+                incomplete = hooks["describe"](partial, agent)
+                self.assertFalse(incomplete["enabled"])
+                self.assertFalse(incomplete["events"][0]["installed"])
+                sample = {
+                    "codex": {"session_id": "sample", "turn_id": "round", "cwd": "/demo"},
+                    "cursor": {"conversation_id": "sample", "generation_id": "round", "workspace_roots": ["/demo"]},
+                    "antigravity": {"conversationId": "sample", "turnId": "round", "workspacePaths": ["file:///demo"]},
+                }[agent]
+                for name, status in [(hooks["EVENTS"][agent][0], "running"),
+                                     (hooks["EVENTS"][agent][-1], "completed")]:
+                    command = hooks["handler"](agent, name)
+                    command = command.get("hooks", [command])[0]["command"]
+                    raw = subprocess.check_output(shlex.split(command), env=dict(os.environ, HOME=str(home)),
+                                                  input=json.dumps(dict(sample, prompt="private")).encode())
+                    self.assertEqual(json.loads(raw), {"decision": "allow"} if
+                                     (agent, name) == ("antigravity", "Stop") else {})
+                    data = channel.recv(4096)
+                    self.assertNotIn(b"private", data)
+                    result = json.loads(data)
+                    self.assertEqual([result[k] for k in ("agent", "nativeID", "turn", "roots", "status")],
+                                     [agent, "sample", "round", ["/demo"], status])
+                self.assertEqual(hooks["recent_events"](home), [result])
+                details = configure(home, agent, "details")
+                self.assertGreater(details["events"][0]["received"], 0)
+                self.assertEqual(details["events"][-1]["received"], result["time"])
+                self.assertEqual(details["events"][1]["received"], 0)
                 self.assertFalse(configure(home, agent, "disable"))
+                self.assertEqual(hooks["recent_events"](home), [])
+                self.assertFalse(any(e["received"] for e in configure(home, agent, "details")["events"]))
                 self.assertEqual(json.loads(path.read_text()), initial)
                 path.write_text("invalid")
                 with self.assertRaises(ValueError):

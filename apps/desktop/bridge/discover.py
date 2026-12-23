@@ -118,7 +118,9 @@ def transcript(agent, variant, native_id, cursor=""):
 
 
 def live_activity():
-    statuses = []
+    sys.path.insert(0, str(resources))
+    from hooks import recent_events
+    statuses = recent_events(Path.home())
     return {"activity": latest_session_activity(statuses), "statuses": statuses}
 
 
@@ -200,10 +202,12 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if not args:
         output = workspaces()
-    elif len(args) == 3 and args[0] == "hooks" and args[2] in ("status", "enable", "disable"):
+    elif len(args) == 3 and args[0] == "hooks" and args[2] in ("status", "enable", "disable", "details"):
         sys.path.insert(0, str(resources))
         from hooks import configure
         output = configure(Path.home(), args[1], args[2])
+        if args[2] in ("enable", "disable"):
+            output = configure(Path.home(), args[1], "details")
     elif len(args) == 2 and args[0] == "codexState":
         thread, _ = selected_session("codex", "", args[1])
         now = time.time()

@@ -37,9 +37,16 @@ export interface Session {
 
 export type RunStatus = 'running' | 'waitingApproval' | 'waitingInput' | 'completed' | 'failed' | 'interrupted'
 export interface RunEvent extends Pick<Session, 'agent' | 'variant' | 'nativeID' | 'roots'> {
+  hook?: string
   turn?: string
   status: RunStatus
   time: number
+}
+
+export interface HookConfig {
+  enabled: boolean
+  path: string
+  events: { name:string; installed:boolean; received:number }[]
 }
 
 export interface Transcript {
@@ -72,8 +79,8 @@ interface Operations {
   approveTurn: null
   discover: Workspace[]
   activity: {activity: Record<string, string>; statuses: RunEvent[]}
-  hookStatus: boolean
-  configureHook: boolean
+  hookStatus: HookConfig
+  configureHook: HookConfig
   follow: Transcript | null
   choose: string[] | null
   library: { items: Workspace[]; prefs: Record<string, unknown> | null; location: string }

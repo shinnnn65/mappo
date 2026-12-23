@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, reactive, watch } from 'vue'
-import { request, type Workspace } from './bridge'
+import { request, type HookConfig, type Workspace } from './bridge'
 import { settings, saved, detected, workspaceName, current, workspaces, openWorkspace, revealWorkspace, prefs, defaults, choose, edit, discover, discovering,
-  agents, label, tabs, toast, configPath } from './workbench'
+  agents, label, tabs, toast, configPath, hookReceipts, clearHookState } from './workbench'
 import { confirmAction } from './menu'
 const query = ref('')
 const sections = [
@@ -25,7 +25,29 @@ const groups = computed(() => [
   {title:'其他',items:sections.slice(6)}
 ].map(g => ({...g,items:g.items.filter(s=>s.join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))})).filter(g=>g.items.length))
 const section = computed(() => sections.find(s=>s[0]===settings.value)!)
-const hooks = reactive<Record<string, boolean | undefined>>({})
+const hooks = reactive<Record<string, HookConfig | undefined>>({})
+const expanded = reactive(new Set<string>())
+function expand(agent:string) {
+  if (expanded.has(agent)) return expanded.delete(agent)
+  expanded.add(agent)
+  void syncHook(agent)
+}
+function timestamp(agent:string, event:HookConfig['events'][number]) {
+  return Math.max(hookReceipts.get(agent+':'+event.name) || 0, event.received || 0)
+}
+function received(agent:string, event:HookConfig['events'][number]) {
+  const time = timestamp(agent,event)
+  return time ? new Date(time).toLocaleString() : ''
+}
+function hookSummary(agent:string) {
+  const config = hooks[agent]
+  if (!config) return '正在读取配置…'
+  const count = config.events.filter(e=>e.installed).length
+  if (!count) return '未开启'
+  if (!config.enabled) return '未完整启用 · 已配置 '+count+' / '+config.events.length+' 项'
+  const last = Math.max(...config.events.map(e=>timestamp(agent,e)))
+  return '已配置 '+count+' 项 · '+(last ? '最近收到 '+new Date(last).toLocaleString() : '暂无接收记录')
+}
 const pending = reactive(new Set<string>())
 const hookErrors = reactive<Record<string, string>>({})
 async function syncHook(agent:string, enabled?:boolean) {
@@ -34,6 +56,8 @@ async function syncHook(agent:string, enabled?:boolean) {
   hookErrors[agent] = ''
   try {
     hooks[agent] = await request(enabled === undefined ? 'hookStatus' : 'configureHook','',{agent,enabled})
+    if (enabled) expanded.add(agent)
+    if (enabled === false) clearHookState(agent)
   } catch (error) {
     hookErrors[agent] = String(error)
   } finally {
@@ -107,16 +131,30 @@ function reset() {
         </div>
         <template v-else-if="settings==='Agent 集成'">
           <div class="settings-card">
-            <div v-for="agent in agents" :key="agent" class="settings-row">
-              <div class="grow"><strong>{{label(agent,false)}}</strong>
-                <span>{{hookErrors[agent] || (hooks[agent]?'已配置 · '+(agent==='codex'?'请在 Codex 中审核并信任 Hooks':'重新打开应用后生效'):'接收运行、等待和结束事件')}}</span>
+            <section v-for="agent in agents" :key="agent" class="hook-group">
+              <div class="settings-row">
+                <button class="hook-summary grow" :aria-expanded="expanded.has(agent)" @click="expand(agent)">
+                  <Icon :name="expanded.has(agent)?'chevDown':'fwd'"/>
+                  <div><strong>{{label(agent,false)}}</strong><span>{{hookErrors[agent] || hookSummary(agent)}}</span></div>
+                </button>
+                <button class="toggle" role="switch" :aria-label="label(agent,false)+' 状态监听'"
+                  :aria-checked="!!hooks[agent]?.enabled" :class="{'is-on':hooks[agent]?.enabled}"
+                  :disabled="pending.has(agent) || !hooks[agent]" @click="syncHook(agent,!hooks[agent]?.enabled)"></button>
               </div>
-              <button class="toggle" role="switch" :aria-label="label(agent,false)+' 状态监听'"
-                :aria-checked="!!hooks[agent]" :class="{'is-on':hooks[agent]}" :disabled="pending.has(agent) || hooks[agent]===undefined"
-                @click="syncHook(agent,!hooks[agent])"></button>
-            </div>
+              <div v-if="expanded.has(agent) && hooks[agent]" class="hook-details">
+                <code>{{hooks[agent]?.path}}</code>
+                <div class="hook-event" v-for="event in hooks[agent]?.events" :key="event.name">
+                  <code>{{event.name}}</code>
+                  <span :class="{received:event.installed && received(agent,event)}">
+                    {{!event.installed?'未配置':received(agent,event) || '已配置 · 暂无记录'}}
+                  </span>
+                </div>
+                <small v-if="hooks[agent]?.enabled">{{agent==='codex'?'未收到事件时，请在 Codex 审核并信任 Hooks。':'未收到事件时，请重新打开应用再试。'}}</small>
+              </div>
+            </section>
           </div>
-          <p class="sub">开启后在对应应用的用户级 hooks.json 添加 Mappo 监听命令。关闭时移除该命令。仅传递会话标识、目录和运行状态。</p>
+          <p class="sub">展开查看 Mappo 的监听项。开关只管理对应应用 hooks.json 中的 Mappo 命令。本机短期保留会话标识、路径和运行状态，不保存正文。每项只记录最近一次接收时间，关闭时清除。</p>
+          <p class="sub">仅在本机处理会话标识、目录、事件、时间和状态，不记录对话正文。重启时最多恢复最近 15 分钟的活跃状态。</p>
         </template>
         <template v-else-if="settings==='工作区'">
           <div class="settings-card">

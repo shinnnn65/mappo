@@ -1,6 +1,7 @@
 """Optional desktop hooks. The fast path forwards lifecycle metadata only."""
 
 import json
+from contextlib import contextmanager
 import os
 import shlex
 import socket
@@ -18,6 +19,7 @@ EVENTS = {
     "antigravity": ("PreInvocation", "PreToolUse", "PostToolUse", "Stop"),
 }
 GROUP = "mappo-session-status"
+TERMINAL = ("completed", "failed", "interrupted")
 
 
 def event_data(agent, event, data):
@@ -45,7 +47,7 @@ def event_data(agent, event, data):
             status = "failed"
         elif reason in ("USER_CANCELED", "aborted", "cancelled", "canceled"):
             status = "interrupted"
-        elif data.get("fullyIdle") is not False and not data.get("continuationActive"):
+        elif data.get("fullyIdle") is not False:
             status = "completed"
     roots = data.get("workspace_roots") or data.get("workspacePaths") or [data.get("cwd")]
     local = []
@@ -59,18 +61,125 @@ def event_data(agent, event, data):
             value = unquote(url.path)
         if value.startswith("/") and value not in local:
             local.append(value)
-    return {"agent": agent, "nativeID": native, "variant": variant, "status": status,
-            "time": int(time.time() * 1000), "turn": data.get("turn_id") or data.get("generation_id") or "",
+    turn = data.get("turn_id") or data.get("generation_id") or data.get("turnId")
+    return {"hook": event, "agent": agent, "nativeID": native, "variant": variant, "status": status,
+            "time": int(time.time() * 1000), "turn": turn if isinstance(turn, str) and len(turn) <= 256 else "",
             "roots": local[:12]}
+
+
+@contextmanager
+def _state_lock(folder):
+    import fcntl
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(folder / "hooks.lock", "a", opener=lambda p, flags: os.open(
+            p, flags | os.O_NOFOLLOW, 0o600)) as lock:
+        # Tool completions and Stop can be delivered concurrently. Keep the
+        # wait short so a stalled writer cannot hold up the native application.
+        deadline = time.monotonic() + 0.05
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.002)
+        yield
+
+
+def _snapshot(item, now):
+    if not isinstance(item, dict) or not isinstance(item.get("agent"), str):
+        return
+    if item.get("hook") not in EVENTS.get(item["agent"], ()):
+        return
+    status = item.get("status")
+    if status not in TERMINAL + ("running", "waitingInput", "waitingApproval"):
+        return
+    if type(item.get("time")) is not int or not -5000 <= now - item["time"] <= (
+            120000 if status in TERMINAL else 900000):
+        return
+    if not all(isinstance(item.get(k), str) and len(item[k]) <= 256 for k in ("nativeID", "turn", "variant")):
+        return
+    if not item["nativeID"] or not isinstance(item.get("roots"), list):
+        return
+    record = {k: item[k] for k in ("agent", "variant", "nativeID", "hook", "status", "time", "turn")}
+    record["roots"] = [p for p in item["roots"][:12] if isinstance(p, str) and p.startswith("/") and len(p) <= 1024]
+    return record
+
+
+def recent_events(home, incoming=None, *, clear=None, receipts=None):
+    """One bounded lifecycle snapshot per session, for restart and dropped datagrams."""
+    folder = home / ".config/mappo"
+    path = folder / "hooks-state.json"
+    if incoming is None and not path.is_file():
+        return []
+    now = int(time.time() * 1000)
+    try:
+        with _state_lock(folder):
+            saved = {}
+            if path.is_file() and not path.is_symlink() and path.stat().st_size <= 1048576:
+                try:
+                    saved = json.loads(path.read_text())
+                except (ValueError, RecursionError):
+                    pass
+            entries = saved.get("events") if isinstance(saved, dict) else saved
+            prior_times = saved.get("received") if isinstance(saved, dict) else None
+            times = {}
+            if isinstance(prior_times, dict):
+                for agent, names in EVENTS.items():
+                    if agent != clear:
+                        for name in names:
+                            key = agent + ":" + name
+                            stamp = prior_times.get(key)
+                            if type(stamp) is int and 0 < stamp <= now + 5000:
+                                times[key] = stamp
+            current = {}
+            for row in entries if isinstance(entries, list) else []:
+                item = _snapshot(row, now)
+                if item and item["agent"] != clear:
+                    current[(item["agent"], item["variant"], item["nativeID"])] = item
+            incoming = _snapshot(incoming, now)
+            if incoming:
+                receipt = incoming["agent"] + ":" + incoming["hook"]
+                times[receipt] = max(times.get(receipt, 0), incoming["time"])
+                key = (incoming["agent"], incoming["variant"], incoming["nativeID"])
+                prior = current.get(key)
+                if prior and not incoming["roots"]:
+                    incoming["roots"] = prior["roots"]
+                same = prior and prior["turn"] and prior["turn"] == incoming["turn"]
+                late = prior and (prior["time"] > incoming["time"] or
+                                  (same and prior["status"] in TERMINAL and incoming["status"] not in TERMINAL) or
+                                  (prior["turn"] and incoming["turn"] and not same and
+                                   prior["status"] not in TERMINAL and incoming["status"] in TERMINAL))
+                if not late:
+                    current[key] = incoming
+            result = sorted(current.values(), key=lambda row: row["time"])[-64:]
+            if receipts is not None:
+                receipts.update(times)
+            snapshot = {"events": result, "received": times}
+            if snapshot != saved:
+                with tempfile.NamedTemporaryFile(dir=folder, delete=False) as output:
+                    temp = Path(output.name)
+                    try:
+                        output.write(json.dumps(snapshot, ensure_ascii=False).encode())
+                        output.flush()
+                        os.replace(temp, path)
+                    finally:
+                        temp.unlink(missing_ok=True)
+            return result
+    except (KeyError, OSError, TypeError, ValueError, ImportError):
+        return []
 
 
 def forward(agent, event):
     try:
-        address = Path.home() / ".config/mappo/events.sock"
-        if address.is_socket():
-            data = json.loads(sys.stdin.buffer.read(2 * 1024 * 1024))
-            payload = event_data(agent, event, data)
-            if payload:
+        home = Path.home()
+        address = home / ".config/mappo/events.sock"
+        data = json.loads(sys.stdin.buffer.read(2 * 1024 * 1024))
+        payload = event_data(agent, event, data)
+        if payload:
+            recent_events(home, payload)
+            if address.is_socket():
                 with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
                     channel.setblocking(False)
                     channel.sendto(json.dumps(payload, ensure_ascii=False).encode(), str(address))
@@ -142,6 +251,17 @@ def _update(config, agent, action):
     return found == len(EVENTS[agent])
 
 
+def describe(config, agent):
+    enabled = _update(config, agent, "status")
+    group = config.get(GROUP if agent == "antigravity" else "hooks", {})
+    events = []
+    for name in EVENTS[agent]:
+        entries = group.get(name, [])
+        installed = handler(agent, name) in entries
+        events.append({"name": name, "installed": installed})
+    return {"enabled": enabled, "path": "~/" + FILES[agent], "events": events}
+
+
 def configure(home, agent, action):
     path = home / FILES[agent]
     if path.is_symlink() or path.parent.resolve() != home.resolve() / Path(FILES[agent]).parent:
@@ -150,12 +270,19 @@ def configure(home, agent, action):
         raise ValueError
     previous = path.read_bytes() if path.exists() else None
     config = json.loads(previous) if previous is not None else {}
+    if action == "details":
+        details = describe(config, agent)
+        receipts = {}
+        recent_events(home, receipts=receipts)
+        for event in details["events"]:
+            event["received"] = receipts.get(agent + ":" + event["name"], 0)
+        return details
     enabled = _update(config, agent, action)
     if action == "status":
         return enabled
-    if action == "disable" and previous is None:
-        return False
-    if previous is not None and json.loads(previous) == config:
+    if (action == "disable" and previous is None) or (previous is not None and json.loads(previous) == config):
+        if action == "disable":
+            recent_events(home, clear=agent)
         return enabled
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as output:
@@ -169,6 +296,8 @@ def configure(home, agent, action):
             os.replace(temp, path)
         finally:
             temp.unlink(missing_ok=True)
+    if action == "disable":
+        recent_events(home, clear=agent)
     return action == "enable"
 
 

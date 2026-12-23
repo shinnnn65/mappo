@@ -1,5 +1,5 @@
 import { computed, reactive, ref, shallowRef, watch, watchEffect } from 'vue'
-import { nameOf, request, type Workspace, type Tree, type Change, type RunEvent, type RunStatus } from './bridge'
+import { nameOf, request, type Workspace, type Tree, type Change, type RunEvent, type RunStatus, type Session } from './bridge'
 
 export const tabs = ['变更', '会话', '概览', '文件']
 export const icons = ['branch', 'chat', 'grid', 'doc']
@@ -199,29 +199,69 @@ export const runLabels: Record<RunStatus, string> = {
   running: '运行中', waitingApproval: '待审批', waitingInput: '待回答',
   completed: '已完成', failed: '失败', interrupted: '已中断'
 }
+export const hookReceipts = reactive(new Map<string, number>())
+export const sessionListVersion = ref(0)
 export const runs = reactive(new Map<string, RunEvent>())
+export function clearHookState(agent: string) {
+  for (const key of hookReceipts.keys()) if (key.startsWith(agent + ':')) hookReceipts.delete(key)
+  for (const [key, event] of runs) if (event.agent === agent && event.hook) runs.delete(key)
+}
 export const runKey = (item: Pick<RunEvent, 'agent' | 'variant' | 'nativeID'>) =>
   [item.agent, item.variant || '', item.nativeID].join(':')
 export const isActive = (status?: RunStatus) =>
   status === 'running' || status === 'waitingApproval' || status === 'waitingInput'
+const sessionRoots = new Map<string, string[]>()
+const retired = new Map<string, number>()
+const activeTTL = 15 * 60_000
+const ttl = (status: RunStatus) => isActive(status) ? activeTTL : 120_000
+
+// Only cache directory metadata. Hooks can omit cwd, especially on completion.
+export function registerSessions(sessions: Session[]) {
+  for (const session of sessions) {
+    if (!session.roots.length) continue
+    const key = runKey(session)
+    sessionRoots.set(key,session.roots)
+    const run = runs.get(key)
+    if (run && !run.roots.length) run.roots = session.roots
+  }
+}
 export function updateRun(event: RunEvent, fromLog = false) {
+  const now = Date.now()
   if (!Object.hasOwn(runLabels, event.status) || !agents.includes(event.agent) ||
+      typeof event.nativeID !== 'string' || !event.nativeID ||
+      (event.turn != null && typeof event.turn !== 'string') ||
       !Array.isArray(event.roots) || !event.roots.every(r => typeof r === 'string') ||
-      !Number.isFinite(event.time) || event.time > Date.now() + 5000) return
-  if (Date.now() - event.time > (isActive(event.status) ? 900000 : 120000)) return
+      !Number.isFinite(event.time) || event.time > now + 5000 || now - event.time > ttl(event.status)) return
+  if (event.hook && /^[a-zA-Z]{1,48}$/.test(event.hook)) {
+    const receipt = event.agent + ':' + event.hook
+    if (event.time > (hookReceipts.get(receipt) || 0)) hookReceipts.set(receipt, event.time)
+  }
   const key = runKey(event)
   const prior = runs.get(key)
-  if (prior && (prior.time > event.time ||
-      (prior.turn && event.turn && event.turn !== prior.turn && !isActive(event.status)) ||
-      (fromLog && prior.status.startsWith('waiting') && event.status === 'running'))) return
-  if (fromLog && prior?.time === event.time && prior.status === event.status) return
-  runs.set(key, event)
-  if (prior && isActive(prior.status) && !isActive(event.status)) toast(label(event.agent, false) + ' · ' + runLabels[event.status])
+  const changedTurn = prior?.turn && event.turn && prior.turn !== event.turn
+  const active = isActive(event.status)
+  const turnKey = key + ':' + event.turn
+  if (event.turn && retired.has(turnKey) && (active || prior?.turn !== event.turn)) return
+  if (prior) {
+    if (prior.time > event.time || (changedTurn && isActive(prior.status) && !active)) return
+    if (!changedTurn && fromLog && !event.hook && prior.status.startsWith('waiting') && event.status === 'running') return
+    if (prior.time === event.time && !changedTurn && !isActive(prior.status) && active) return
+    if (changedTurn) retired.set(key + ':' + prior.turn, now + activeTTL)
+  }
+  // Some lifecycle hooks omit the turn ID even when the app server supplied it.
+  const turn = event.turn || (isActive(prior?.status) ? prior?.turn : undefined)
+  if (!active && turn) retired.set(key + ':' + turn, now + activeTTL)
+  const roots = event.roots.length ? event.roots :
+    (prior?.roots.length ? prior.roots : sessionRoots.get(key) || [])
+  if (fromLog && prior?.time === event.time && prior.status === event.status && !changedTurn && prior.roots.length) return
+  runs.set(key, {...event, roots, turn})
+  if (prior && isActive(prior.status) && !active) toast(label(event.agent, false) + ' · ' + runLabels[event.status])
 }
 export function expireRuns(now: number) {
   for (const [key, event] of runs) {
-    if (now - event.time > (isActive(event.status) ? 900000 : 120000)) runs.delete(key)
+    if (now - event.time > ttl(event.status)) runs.delete(key)
   }
+  for (const [key, until] of retired) if (until <= now) retired.delete(key)
 }
 const knownTrees = reactive(new Map<string, string[]>())
 export const workspaceRuns = computed(() => {
@@ -498,9 +538,12 @@ export async function discover() {
 export async function init() {
   let refreshRuns = 0
   await window.__TAURI__.event.listen('session-status', ({payload}) => {
+    const previous = runs.get(runKey(payload))
     updateRun(payload)
+    if (previous?.status === payload.status && previous.turn === payload.turn && previous.roots.length) return
     if (!refreshRuns) refreshRuns = window.setTimeout(() => {
       refreshRuns = 0
+      sessionListVersion.value++
       void refreshActivity()
     }, 800)
   })

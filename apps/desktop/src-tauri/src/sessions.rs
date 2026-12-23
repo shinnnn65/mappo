@@ -15,7 +15,7 @@ impl Monitor {
             return Err("未知应用".into());
         }
         let action = match input.op.as_str() {
-            "hookStatus" => "status",
+            "hookStatus" => "details",
             _ if input.enabled => "enable",
             _ => "disable",
         };

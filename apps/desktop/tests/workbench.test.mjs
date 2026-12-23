@@ -509,3 +509,38 @@ test('change view replaces only files inside state panels and preserves outer se
   assert.match(flat, /file-dir/)
   assert.doesNotMatch(flat, /tree-folder/)
 })
+
+test('late events cannot resurrect a finished turn or clear the next turn, roots recover without cwd', async t => {
+  globalThis.matchMedia = () => ({matches:false})
+  globalThis.document = {documentElement:{dataset:{},style:{setProperty(){}}}}
+  globalThis.window = {setTimeout:()=>0}
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+    delete globalThis.window
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts?lifecycle')
+  const time = Date.now()
+  const base = {nativeID:'test',agent:'codex',roots:[],turn:'a',time,status:'running'}
+  const key = state.runKey(base)
+  state.detected.value = [{id:'demo',roots:['/app']}]
+  state.current.value = state.detected.value[0]
+  state.updateRun(base)
+  assert.equal(state.sessionRunCount.value,0)
+  state.registerSessions([{...base,roots:['/app/src']}])
+  assert.equal(state.sessionRunCount.value,1)
+  state.updateRun({...base,status:'waitingInput',time:time+1})
+  state.updateRun({...base,time:time+2},true)
+  assert.equal(state.runs.get(key).status,'waitingInput')
+  state.updateRun({...base,status:'completed',time:time+3})
+  state.updateRun({...base,time:time+4})
+  assert.equal(state.sessionRunCount.value,0)
+  state.updateRun({...base,turn:'b',time:time+5})
+  state.updateRun({...base,status:'interrupted',time:time+6})
+  state.updateRun({...base,time:time+7})
+  assert.equal(state.runs.get(key).turn,'b')
+  assert.equal(state.sessionRunCount.value,1)
+  state.updateRun({...base,turn:'b',status:'completed',time:time+8})
+  state.expireRuns(time+121000)
+  assert.equal(state.runs.size,0)
+})
