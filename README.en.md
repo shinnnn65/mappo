@@ -90,7 +90,7 @@ Modern AI-assisted development scatters projects across **5–8 Coding Agents an
 | **Antigravity** | `~/.gemini/config/projects/*.json`, `conversation_summaries.db` (Desktop / IDE / CLI), `Antigravity IDE` workspaceStorage | `Antigravity IDE.app` / `Antigravity.app` |
 | **CodeBuddy CN / CLI** | `workspaceStorage`, recent list, `codebuddy-sessions.vscdb`, bounded session JSONL edges | `CodeBuddy CN.app` / `codebuddy` |
 | **WorkBuddy** | `workbuddy.db` (`workspaces`, `sessions.cwd`) &amp; desktop `sessions.json` | `WorkBuddy.app` |
-| **DeepSeek Harness** | `workspace.json` workspaces &amp; `session_projcache` | `DeepSeek Harness.app` |
+| **DeepSeek Harness** | `workspace.json` workspaces, `session_projcache` and `sessions/*/session.v4.jsonl.zstd` logs | `DeepSeek Harness.app` |
 | **VS Code / Trae / Trae CN** | `workspaceStorage`, `recentlyOpenedPathsList`, multi-root configs, edit `History` | `Visual Studio Code.app` / `Trae.app` / `Trae CN.app` |
 | **Editor Extensions** | Host editor workspace DB state keys (GitHub Copilot, Continue, Stagewise, CodeGeeX, Pencil) | Via host editor |
 | **Custom Local Tools** | Optional `~/.config/mappo/custom_tools.json` for private/internal extensions and tools | — |
@@ -255,7 +255,7 @@ To detect private or internal extensions/tools without modifying the codebase, c
 
 The Tauri 2, Rust and Vue 3 desktop workbench lives in `apps/desktop/`. macOS supports automatic discovery, session reading and first-run import of workspaces and preferences from the Swift app. Windows and Linux have a manual folder picker pending on-device verification.
 
-Import, merge and save multi-root workspaces in the sidebar. Changes groups uncommitted diffs by repository and worktree. Use J / K to navigate. Sessions reads local Cursor, Codex and Antigravity history by directory. Copy context or hand off the session to another app. Overview shows current branches and Files browses one folder at a time. Mappo reuses or creates multi-root workspace files for Cursor and Antigravity IDE and offers a folder picker for Codex.
+Import, merge and save multi-root workspaces in the sidebar. Changes groups uncommitted diffs by repository and worktree. Use J / K to navigate. Sessions reads local Cursor, Codex, Antigravity and DeepSeek Harness history by directory. DeepSeek Harness run status comes directly from its session projection cache (no hook injection). Copy context or hand off the session to another app. Overview shows current branches and Files browses one folder at a time. Mappo reuses or creates multi-root workspace files for Cursor and Antigravity IDE and offers a folder picker for Codex.
 
 Sessions previews local images and follows appended messages. On macOS, Settings → Workspaces lists which agents Mappo can scan and their session, direct follow-up and hooks capabilities. Settings → Agent Hooks adds or removes status hooks per application. Expand an app to see the configuration path, events managed by Mappo and their last receipt times. Review Codex hooks in Codex before use. Hooks forward only status metadata. Mappo reads messages on demand from local history. Disabling an integration or choosing Remove injection after expanding it deletes the entries Mappo wrote to the application config (other hooks stay) and clears its local status snapshots and receipt times.
 

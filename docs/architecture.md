@@ -68,7 +68,7 @@ mappo/
 - 列表仅加载会话头。状态以应用、变体、原生会话 ID 定位，按已知目录和工作树匹配工作区。Hooks、日志回读和本机续聊共用 [workbench.ts](../apps/desktop/src/workbench.ts) 的状态与过期规则。状态事件不携带正文。
 - [Hooks 接收器](../apps/desktop/bridge/hooks.py) 通过本机 Unix 数据报通知界面。在 `~/.config/mappo/hooks-state.json` 原子写入至多 64 个会话的末次状态及每个监听项最近接收时间，文件权限为 0600。重启或漏收时回读，活跃状态 15 分钟、终态 2 分钟后失效，下次读写清除。每项接收时间独立于状态过期，关闭对应集成时一起清除。设置页按实际配置逐项匹配自有命令，不展示其他工具的命令。
 - Cursor 打开会话时按 ID 查询元数据，再查找当前目录及其他工作区中的同 ID 日志。数据库回退仅按键读取旧消息头或首尾索引块和对应消息。后台仅在选中会话变化后有限补读，恢复可见时重新核对。
-- DeepSeek Harness 会话来自 `~/.dsh/sessions` 的版本化 JSONL 日志（当前 v4 默认 zstd 压缩）。会话头从 `session_projcache` 投影缓存取得，正文按需解压并只保留来源为 `user` 的人类消息与 assistant 文本；桌面端以压缩日志的 inode、mtime 与大小组成游标。
+- DeepSeek Harness 会话来自 `~/.dsh/sessions` 的版本化 JSONL 日志（当前 v4 默认 zstd 压缩）。会话头从 `session_projcache` 投影缓存取得，正文按需解压并只保留来源为 `user` 的人类消息与 assistant 文本；桌面端以压缩日志的 inode、mtime 与大小组成游标。DSH 没有用户 Hooks；桌面活动状态改为读取其投影缓存（`turnBoundary.openTurnStartSeq`、`userQuestions.questions.active`）推导 running / waitingInput / completed，最近 2 分钟内有效。
 - 选中会话后，[desktop.py](../src/mappo/sessions/desktop.py) 把不同来源转换成 [FeedMessage](../apps/desktop/src/bridge.ts)。文件记录用文件身份和字节位置定位，历史库用行号，纯快照只在当前窗口内编号。能读取时保留原生轮次、消息标识和回复阶段。游标可附带当前轮次，让下一次追加继承同一轮。
 - [turns.ts](../apps/desktop/src/turns.ts) 处理发送、流式增量、审批及停止。可见时按帧合并增量，完整消息覆盖同一条的增量。[feed.ts](../apps/desktop/src/feed.ts) 按轮次和消息标识对齐历史，缺标识时仅在发送前的记录之后顺序匹配。[useConversation.ts](../apps/desktop/src/useConversation.ts) 隔离不同选择的异步结果，写入尚未完成时临时保留当前页的回复。
 - [Sessions.vue](../apps/desktop/src/Sessions.vue) 组合 [会话列表](../apps/desktop/src/SessionList.vue)、[信息流](../apps/desktop/src/ConversationFeed.vue) 和 [输入组件](../apps/desktop/src/ChatComposer.vue)。详情头负责复制上下文菜单、打开原会话等会话级动作；输入组件只接收能力、状态和草稿并发出发送、审批、中断和占用后接力事件。新增来源须分别核实打开原会话和直接发送能力，不能从可读历史推断写入权限。

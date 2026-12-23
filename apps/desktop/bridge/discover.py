@@ -16,7 +16,7 @@ from mappo.core.models import activity_time, root_path, stable_id
 from mappo.providers.cursor import cursor_session_headers
 from mappo.sessions.handoff import list_sessions
 from mappo.sessions.providers import PROVIDERS
-from mappo.sessions.desktop import read_window, recent_status, recent_turns
+from mappo.sessions.desktop import dsh_status, read_window, recent_status, recent_turns
 
 AGENTS = ("cursor", "codex", "antigravity", "dsh")
 _GENERATED_DIR = Path(
@@ -140,6 +140,10 @@ def _session_times(agent, home, statuses=None):
                 state = recent_status(row, now, turns)
                 if state:
                     statuses.append(dict(state, agent=agent, nativeID=row["session_id"], roots=row["roots"]))
+        elif statuses is not None and agent == "dsh" and row["roots"]:
+            state = dsh_status(row, now)
+            if state:
+                statuses.append(dict(state, agent=agent, nativeID=row["session_id"], roots=row["roots"]))
         yield row["roots"], row["updated_at"] or row["created_at"]
 
 

@@ -335,6 +335,50 @@ def _source(home, block):
     return _image(home, block)
 
 
+
+def dsh_status(session, now):
+    """Best-effort DSH live state from its projection cache (no hooks exist).
+
+    turnBoundary.openTurnStartSeq is set by turn/start and cleared by turn/end.
+    The cache is written while a turn runs, so a recent open turn means the
+    session is running; active ask_user_question items mean waitingInput.
+    """
+    meta = session.get("meta") or {}
+    path = Path(meta.get("projcache") or "")
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    record = data.get("record") if isinstance(data, dict) else None
+    rows = record.get("rows") if isinstance(record, dict) else None
+    if not isinstance(rows, dict):
+        return None
+
+    def value(name):
+        row = rows.get(name)
+        return row.get("val") if isinstance(row, dict) else None
+
+    context = value("timeContext")
+    stamp = context.get("lastMessageTime") if isinstance(context, dict) else None
+    if not isinstance(stamp, (int, float)) or now - stamp / 1000 > 120:
+        return None
+    boundary = value("turnBoundary")
+    if not isinstance(boundary, dict):
+        return None
+    turn = str(boundary.get("lastTurn") or "")
+    if boundary.get("openTurnStartSeq") is not None:
+        status = "running"
+        questions = value("userQuestions")
+        active = (questions.get("questions", {}).get("active")
+                  if isinstance(questions, dict) and isinstance(questions.get("questions"), dict)
+                  else None)
+        if isinstance(active, list) and active:
+            status = "waitingInput"
+        return {"turn": turn, "status": status, "time": int(stamp)}
+    return {"turn": turn, "status": "completed", "time": int(stamp)}
+
 def _dsh_window(home, session, reader, cursor=""):
     meta = session.get("meta") or {}
     path = Path(meta.get("session_path") or "")

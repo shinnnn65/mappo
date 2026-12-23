@@ -255,7 +255,7 @@ mappo web --port 4318 --no-open
 
 桌面工作台使用 Tauri 2、Rust 和 Vue 3，位于 `apps/desktop/`。macOS 支持自动发现和会话读取，可在首次启动时导入 Swift 版的工作区和偏好。Windows 和 Linux 可从手动选择目录开始，尚待实机验证。
 
-从侧栏导入、合并和保存多目录工作区。默认「变更」按仓库和工作树展示未提交的 Diff，用 J / K 切换。「会话」可按目录查看 Cursor、Codex、Antigravity 和 DeepSeek Harness 的本机历史，复制上下文或交给其他应用。「概览」列出当前分支，「文件」每次浏览一个目录。Cursor 和 Antigravity IDE 可通过已有或新生成的工作区文件打开多个目录，Codex 从中选择一个目录。
+从侧栏导入、合并和保存多目录工作区。默认「变更」按仓库和工作树展示未提交的 Diff，用 J / K 切换。「会话」可按目录查看 Cursor、Codex、Antigravity 和 DeepSeek Harness 的本机历史，复制上下文或交给其他应用。DeepSeek Harness 的运行状态直接读取它自己的会话投影缓存（没有 Hooks 注入）。「概览」列出当前分支，「文件」每次浏览一个目录。Cursor 和 Antigravity IDE 可通过已有或新生成的工作区文件打开多个目录，Codex 从中选择一个目录。
 
 会话详情可预览本地图片并跟随日志更新。macOS 的「设置 → 工作区」会列出 Mappo 可扫描的 Agent 及其会话、续聊与 Hooks 能力；「设置 → Agent Hooks」按应用添加或移除状态 Hooks，展开可查看配置路径、Mappo 监听的事件及最近接收时间。Codex 需要在原应用中审核信任。Hooks 仅传递状态元数据，正文按需读取本地记录。关闭集成或展开后选择「移除注入」都会从对应应用的配置文件中删除 Mappo 写入的条目（保留其他 Hooks）并清除本机状态快照和事件接收时间。
 

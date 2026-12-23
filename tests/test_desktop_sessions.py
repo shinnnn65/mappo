@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from contextlib import closing
 
-from mappo.sessions.desktop import read_window, recent_status, recent_turns
+from mappo.sessions.desktop import dsh_status, read_window, recent_status, recent_turns
 from mappo.providers.cursor import cursor_session_db
 from mappo.sessions.providers import list_cursor_sessions, read_cursor_session, list_dsh_sessions, read_dsh_session
 
@@ -255,6 +255,31 @@ class DesktopSessionsTest(unittest.TestCase):
         changed = read_window(self.home, rows[0], read_dsh_session, token)
         self.assertNotEqual(changed["cursor"], token)
         self.assertEqual([m["text"] for m in changed["messages"]][-1], "Done.")
+
+
+    def test_dsh_status_uses_projection_cache(self):
+        path = self.home / ".dsh/storages/session_projcache/sessions/session-x.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        session = {"agent": "dsh", "session_id": "x", "meta": {"projcache": str(path)}}
+        now = 1798070000
+        state = {"openTurnStartSeq": 12, "lastStepStartSeq": 13,
+                 "lastStepBoundary": {"kind": "start", "seq": 13}, "lastTurn": 2}
+        rows = {"turnBoundary": {"val": state},
+                "timeContext": {"val": {"lastMessageTime": now * 1000 - 50}},
+                "userQuestions": {"val": {"questions": {"active": [], "settled": []}}}}
+        path.write_text(json.dumps({"version": 7, "record": {"rows": rows}}), encoding="utf-8")
+        self.assertEqual(dsh_status(session, now)["status"], "running")
+        rows["userQuestions"]["val"]["questions"]["active"] = [{"callId": "q", "state": "open"}]
+        path.write_text(json.dumps({"version": 7, "record": {"rows": rows}}), encoding="utf-8")
+        self.assertEqual(dsh_status(session, now)["status"], "waitingInput")
+        rows["userQuestions"]["val"]["questions"]["active"] = []
+        rows["turnBoundary"]["val"]["openTurnStartSeq"] = None
+        path.write_text(json.dumps({"version": 7, "record": {"rows": rows}}), encoding="utf-8")
+        self.assertEqual(dsh_status(session, now)["status"], "completed")
+        rows["timeContext"]["val"]["lastMessageTime"] = now * 1000 - 200_000
+        path.write_text(json.dumps({"version": 7, "record": {"rows": rows}}), encoding="utf-8")
+        self.assertIsNone(dsh_status(session, now))
+        self.assertIsNone(dsh_status({"meta": {}}, now))
 
     def test_hook_snapshot_recovery_expiration_and_out_of_order_events(self):
         hooks = runpy.run_path(str(BRIDGE / "hooks.py"))

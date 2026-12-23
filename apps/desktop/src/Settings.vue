@@ -201,7 +201,7 @@ function reset() {
                 <span class="capability-tag" :class="{'is-muted':!item.hooks}">Hooks {{item.hooks ? '✓' : '—'}}</span>
               </div>
             </div>
-            <div class="settings-row support-note"><span>「会话」可在会话页浏览历史，「续聊」可从 Mappo 直接向原 Codex 会话发送，「Hooks」可接收运行状态。CLI / Web 的会话交接还支持 CodeBuddy；工作区扫描另覆盖 Claude Code、CodeBuddy、WorkBuddy、VS Code、Trae 等更多工具。</span></div>
+            <div class="settings-row support-note"><span>「会话」可在会话页浏览历史，「续聊」可从 Mappo 直接向原 Codex 会话发送，「Hooks」可接收运行状态。DeepSeek Harness 的运行状态直接读取其会话投影缓存（不是 Hook 注入）。CLI / Web 的会话交接还支持 CodeBuddy；工作区扫描另覆盖 Claude Code、CodeBuddy、WorkBuddy、VS Code、Trae 等更多工具。</span></div>
           </div>
           <div class="settings-card">
             <div v-for="w in saved" :key="w.id" class="settings-row">
