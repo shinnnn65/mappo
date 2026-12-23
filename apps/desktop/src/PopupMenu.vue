@@ -36,20 +36,22 @@ function collapse(event: KeyboardEvent) {
 <template>
   <div class="popup" :class="{'has-submenu':actions.some(a => 'submenu' in a)}"
     @pointerleave="close" @keydown.left="collapse" @keydown.esc="collapse">
-    <div class="popup-entry" v-for="action in actions" :key="action.title+action.hint"
-      @pointerenter="expand(action)">
-      <button :class="{'popup-row':action.icon || action.checked!==undefined, 'is-checked':action.checked}"
-        :aria-expanded="'submenu' in action ? expanded===action : undefined"
-        :aria-pressed="action.checked"
-        @click="'run' in action ? perform(action.run) : expand(action)"
-        @keydown.right.prevent="openWithKeyboard($event,action)">
-        <Icon v-if="action.icon" :name="action.icon" class="popup-icon"/>
-        <span class="truncate">{{action.title}}</span>
-        <Icon v-if="'submenu' in action" name="fwd" class="popup-icon"/>
-        <Icon v-if="action.checked" name="check" class="popup-check"/>
-        <small v-if="action.hint" :title="action.hint">{{action.hint}}</small>
-      </button>
-      <PopupMenu v-if="'submenu' in action && expanded===action" :actions="action.submenu"/>
-    </div>
+    <template v-for="(action,index) in actions" :key="action.title+action.hint+index">
+      <div v-if="action.separator" class="popup-separator" role="separator"></div>
+      <div v-else class="popup-entry" @pointerenter="expand(action)">
+        <button :class="{'popup-row':action.icon || action.checked!==undefined, 'is-checked':action.checked}"
+          :aria-expanded="'submenu' in action ? expanded===action : undefined"
+          :aria-pressed="action.checked"
+          @click="'run' in action ? perform(action.run) : expand(action)"
+          @keydown.right.prevent="openWithKeyboard($event,action)">
+          <Icon v-if="action.icon" :name="action.icon" class="popup-icon"/>
+          <span class="truncate">{{action.title}}</span>
+          <Icon v-if="'submenu' in action" name="fwd" class="popup-icon"/>
+          <Icon v-if="action.checked" name="check" class="popup-check"/>
+          <small v-if="action.hint" :title="action.hint">{{action.hint}}</small>
+        </button>
+        <PopupMenu v-if="'submenu' in action && expanded===action" :actions="action.submenu"/>
+      </div>
+    </template>
   </div>
 </template>

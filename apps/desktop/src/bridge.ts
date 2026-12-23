@@ -49,13 +49,24 @@ export interface HookConfig {
   events: { name:string; installed:boolean; received:number }[]
 }
 
+export type MessagePhase = 'commentary' | 'final_answer'
+export interface FeedMessage {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  turn?: string
+  item?: string
+  phase?: MessagePhase
+  images?: (string | null)[]
+}
+
 export interface Transcript {
   cursor: string
   append: boolean
   summary: string
   limitations: string
   clipped: boolean
-  messages: { role: string; text: string; images?: (string | null)[] }[]
+  messages: FeedMessage[]
 }
 
 export interface Entry {
@@ -63,14 +74,11 @@ export interface Entry {
   directory: boolean
 }
 
-export interface TurnEvent {
-  type: 'started' | 'message' | 'delta' | 'approval' | 'resolved'
-  turn: string
-  item: string
-  text: string
-  key: string
-  details: Record<string, unknown>
-}
+export type TurnEvent =
+  | {type:'started'; turn:string}
+  | {type:'delta' | 'message'; turn:string; item:string; text:string; phase?:MessagePhase}
+  | {type:'approval'; key:string; details:Record<string, unknown>}
+  | {type:'resolved'; key:string}
 
 interface Operations {
   canSend: boolean

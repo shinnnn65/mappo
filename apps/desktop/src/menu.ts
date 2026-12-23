@@ -3,8 +3,9 @@ import { copy, launch, reveal, agents, label, toast, current, inspect, browse, w
 import { nameOf, type Tree, type Workspace } from './bridge'
 
 type Run = () => unknown
-export type Action = { title: string; hint?: string; icon?: string; checked?: boolean } &
+export type Action = { title: string; hint?: string; icon?: string; checked?: boolean; separator?: boolean } &
   ({ run: Run } | { submenu: Action[] })
+export const separator: Action = { title: '', separator: true, run: () => {} }
 export const menu = shallowRef<{ x:number; y:number; width?: number; actions: Action[] }>()
 export function show(event: MouseEvent, actions: Action[], width = 274) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()

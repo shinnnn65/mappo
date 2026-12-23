@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'vite'
-import { createSSRApp, h } from 'vue'
+import { createRenderer, createSSRApp, h, shallowRef } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 // Reuse the application's TypeScript loader in-process, without a listening port.
@@ -148,6 +148,18 @@ test('session identity and status components share one presentation across lists
   assert.match(html, /data-status="completed">已完成/)
 })
 
+test('native sessions show one loader before and during the assistant reply', async () => {
+  const { default: Feed } = await vite.ssrLoadModule('/src/ConversationFeed.vue')
+  for (const agent of ['cursor','antigravity','codex']) {
+    const messages = [{id:'q',role:'user',text:'hello'}]
+    for (const status of ['running','running','completed']) {
+      const html = await renderToString(h(Feed, {agent,content:{},messages,live:false,status}))
+      assert.equal((html.match(/run-loading/g) || []).length, status === 'running' ? 1 : 0)
+      if (messages.length === 1) messages.push({id:'a',role:'assistant',text:'reply'})
+    }
+  }
+})
+
 test('message feed groups consecutive turns and keeps one identity header per agent block', async () => {
   const { groupFeed } = await vite.ssrLoadModule('/src/feed.ts')
   const messages = [
@@ -164,18 +176,43 @@ test('message feed groups consecutive turns and keeps one identity header per ag
     { role: 'user', messages: [messages[3]] },
     { role: 'agent', messages: [messages[4]] }
   ])
-  assert.deepEqual(groupFeed(messages, { prompt: '第三问', text: '正在输出' }), [
-    { role: 'user', messages: [messages[0]] },
-    { role: 'agent', messages: [messages[1], messages[2]] },
-    { role: 'user', messages: [messages[3]] },
-    { role: 'agent', messages: [messages[4]] },
-    { role: 'user', messages: [{ role: 'user', text: '第三问' }] },
-    { role: 'agent', messages: [{ role: 'agent', text: '正在输出' }], live: true }
-  ])
-  assert.deepEqual(groupFeed([messages[4]], { prompt: '回答', text: '' }), [
-    { role: 'agent', messages: [messages[4]] },
-    { role: 'agent', messages: [{ role: 'agent', text: '' }], live: true }
-  ])
+  assert.equal(groupFeed([{...messages[1], turn:'a'}, {...messages[2], turn:'b'}]).length,2)
+  assert.equal(groupFeed([messages[0], messages[0]]).length,2)
+})
+
+test('stream reconciles only this turn with persisted progress, even after switching sessions', async () => {
+  const { reconcile, groupFeed } = await vite.ssrLoadModule('/src/feed.ts')
+  const history = [
+    {id:'1', role:'user', text:'再试一次', turn:'old'},
+    {id:'2', role:'assistant', text:'再试一次', turn:'old'}
+  ]
+  const live = {prompt:'再试一次', turn:'now', after:'2', replies:new Map([
+    ['a',{text:'进度一'}], ['b',{text:'进度二'}]
+  ])}
+  const expected = ['再试一次','再试一次','再试一次','进度一','进度二']
+  const merged = () => reconcile(history, live)
+  assert.deepEqual(merged().map(m=>m.text), expected)
+  history.push({id:'3',role:'user',text:'再试一次'}, {id:'4',role:'assistant',text:'进度一'})
+  assert.deepEqual(merged().map(m=>m.text), expected)
+  assert.equal(groupFeed(merged()).length,4)
+  history[2].turn = 'now'
+  history[3].item = 'a'
+  live.replies.get('a').text = '进度一（校正）'
+  assert.deepEqual(merged().slice(-2).map(m=>m.text), ['进度一（校正）','进度二'])
+  history.push({id:'5',role:'assistant',text:'进度二',item:'b',turn:'now'})
+  assert.equal(merged().length,5)
+  history.push({id:'6',role:'user',text:'再试一次',turn:'next'})
+  assert.equal(merged().length,6)
+})
+
+test('append replay is idempotent and snapshot rotation replaces the old window', async () => {
+  const { mergeWindow } = await vite.ssrLoadModule('/src/feed.ts')
+  const before = {cursor:'1',summary:'s',messages:[{id:'a',role:'user',text:'same'}]}
+  const delta = {append:true,cursor:'2',messages:[{id:'b',role:'user',text:'same'}]}
+  const next = mergeWindow(before, delta)
+  assert.equal(next.messages.length,2)
+  assert.equal(mergeWindow(next,delta).messages.length,2)
+  assert.equal(mergeWindow(next,before),before)
 })
 
 test('initial refresh folds linked worktrees even when they hold changes', async t => {
@@ -519,7 +556,7 @@ test('icon buttons and groups share one set of sizing and spacing tokens', async
   assert.match(css, /\.icon-btn\s*\{[^}]*width:\s*var\(--icon-btn-w\)[^}]*height:\s*var\(--icon-btn-h\)/s)
   assert.match(css, /\.icon-bar\s*\{[^}]*gap:\s*var\(--icon-group-gap\)/s)
   assert.doesNotMatch(css, /\.head-icon-btn\s*\+\s*\.head-icon-btn[^{]*margin-left:\s*-\d/)
-  const sources = ['App.vue', 'Changes.vue', 'Preview.vue', 'WorkspaceView.vue']
+  const sources = ['App.vue', 'Changes.vue', 'Preview.vue', 'SessionList.vue', 'Sessions.vue', 'WorkspaceView.vue']
     .map(file => readFile(new URL(`../src/${file}`, import.meta.url), 'utf8'))
   for (const source of await Promise.all(sources)) assert.match(source, /icon-bar/)
   const app = await readFile(new URL('../src/App.vue', import.meta.url), 'utf8')
@@ -565,4 +602,178 @@ test('late events cannot resurrect a finished turn or clear the next turn, roots
   state.updateRun({...base,turn:'b',status:'completed',time:time+8})
   state.expireRuns(time+121000)
   assert.equal(state.runs.size,0)
+})
+
+test('session header owns context actions while the composer stays input-only', async () => {
+  const sessions = await readFile(new URL('../src/Sessions.vue', import.meta.url), 'utf8')
+  const menu = await readFile(new URL('../src/menu.ts', import.meta.url), 'utf8')
+  const popup = await readFile(new URL('../src/PopupMenu.vue', import.meta.url), 'utf8')
+  const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8')
+  const composer = await readFile(new URL('../src/ChatComposer.vue', import.meta.url), 'utf8')
+  const header = sessions.indexOf('class="detail-head stacked"')
+  assert.ok(header >= 0)
+  assert.ok(sessions.indexOf('label="复制上下文"') > header)
+  assert.doesNotMatch(sessions, /label="交给其他应用"|icon="handoff"|data-tip|icon-menu-btn/)
+  assert.match(sessions, /aria-haspopup="menu"/)
+  assert.match(sessions, /title:'复制上下文'/)
+  assert.match(sessions, /separator/)
+  assert.match(sessions, /复制并打开 /)
+  assert.match(menu, /export const separator/)
+  assert.match(popup, /v-if="action.separator" class="popup-separator"/)
+  assert.match(css, /\.popup-separator\s*\{[^}]*background:\s*var\(--line-strong\)/s)
+  assert.doesNotMatch(css, /\.detail-head \[data-tip\]/)
+  assert.doesNotMatch(composer, /label="复制上下文"|label="交给其他应用"/)
+  assert.match(composer, /<form class="draft-box"/)
+  const { default: PopupMenu } = await vite.ssrLoadModule('/src/PopupMenu.vue')
+  const { separator } = await vite.ssrLoadModule('/src/menu.ts')
+  const { default: Icon } = await vite.ssrLoadModule('/src/Icon.vue')
+  const app = createSSRApp({ render: () => h(PopupMenu, {actions:[
+    {title:'复制上下文',run:()=>{}}, separator, {title:'复制并打开 Codex',run:()=>{}}
+  ]}) })
+  app.component('Icon', Icon)
+  const html = await renderToString(app)
+  assert.match(html, /复制上下文/)
+  assert.match(html, /复制并打开 Codex/)
+  assert.equal(html.match(/class="popup-separator"/g)?.length, 1)
+})
+
+test('composer is capability gated and emits only turn actions', async () => {
+  const { capabilities } = await vite.ssrLoadModule('/src/feed.ts')
+  const { default: Composer } = await vite.ssrLoadModule('/src/ChatComposer.vue')
+  const { default: Icon } = await vite.ssrLoadModule('/src/Icon.vue')
+  const session = {agent:'codex',nativeID:'00000000-0000-4000-8000-000000000001',roots:['/demo']}
+  assert.equal(capabilities(session,false).send,false)
+  assert.equal(capabilities({...session,nativeID:'invalid'},true).send,false)
+  assert.equal(capabilities({...session,roots:[]},true).send,false)
+  for (const agent of ['cursor','antigravity','codex']) {
+    const {send} = capabilities({...session,agent},true)
+    const app = createSSRApp({render: () => h(Composer, {name:agent,sendable:send,modelValue:'draft',
+      live:false,blocked:false,busyElsewhere:false,'aria-haspopup':undefined})})
+    app.component('Icon',Icon)
+    const html = await renderToString(app)
+    assert.doesNotMatch(html,/aria-label="复制上下文"|aria-label="交给其他应用"/)
+    assert.doesNotMatch(html, />(发送|复制上下文|交给其他应用)</)
+    assert.equal(html.includes('<textarea'),agent==='codex')
+    assert.equal(html.includes('aria-label="发送"'),agent==='codex')
+  }
+})
+
+test('composer uses named icons for submit, retry and stop, and keeps approval choices explicit', async () => {
+  const { default: Composer } = await vite.ssrLoadModule('/src/ChatComposer.vue')
+  const { default: Icon } = await vite.ssrLoadModule('/src/Icon.vue')
+  for (const [label,type] of [['发送','submit'],['重试','submit'],['停止','button']]) {
+    const live = label === '停止'
+    const app = createSSRApp({render: () => h(Composer, {
+      name:'Codex',sendable:true,modelValue:'draft',handoff:true,readable:true,
+      live,blocked:live,busyElsewhere:label==='重试',approval:live ? ['key','pwd'] : undefined
+    })})
+    app.component('Icon', Icon)
+    const html = await renderToString(app)
+    assert.match(html,new RegExp('<button[^>]*type="'+type+'"[^>]*aria-label="'+label+'(?:（[^>]*）)?"[^>]*title="'+label+'[^>]*><svg'))
+    assert.doesNotMatch(html,/>(发送|重试|停止)</)
+    if (live) {
+      assert.match(html,/>拒绝</)
+      assert.match(html,/>允许一次</)
+    }
+  }
+})
+
+test('busy retries preserve drafts, final messages replace deltas and stale streams are ignored', async t => {
+  globalThis.matchMedia = () => ({matches:false})
+  globalThis.document = {documentElement:{dataset:{},style:{setProperty(){}}}}
+  let finish
+  globalThis.window = {setTimeout:()=>0,__TAURI__:{core:{invoke:async (_, {input}) =>
+    input.op === 'sendTurn' ? new Promise(resolve => {finish = resolve}) : {activity:{},statuses:[]}}}}
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+    delete globalThis.window
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts')
+  const {sendTurn, receive, turns, occupied, canSend} = await vite.ssrLoadModule('/src/turns.ts')
+  const session = {id:'test',nativeID:'00000000-0000-4000-8000-000000000002',agent:'codex',roots:['/demo']}
+  const id = session.id
+  canSend.value = true
+  state.drafts.set(id,'first')
+  const initial = sendTurn(session,'demo','first')
+  finish({status:'busy'})
+  await initial
+  assert.equal(occupied.has(id),true)
+  assert.equal(state.drafts.get(id),'first')
+  const retry = sendTurn(session,'demo','first')
+  receive(id,{type:'started',turn:'new'})
+  assert.equal(state.drafts.has(id),false)
+  state.drafts.set(id,'first')
+  receive(id,{type:'delta',turn:'new',item:'a',text:'a'})
+  receive(id,{type:'delta',turn:'old',item:'a',text:'ignored'})
+  receive(id,{type:'delta',turn:'new',item:'a',text:'b'})
+  const live = turns.get(id)
+  assert.equal(live.replies.get('a').text,'ab')
+  receive(id,{type:'message',turn:'new',item:'a',phase:'final_answer',text:'abc'})
+  receive(id,{type:'delta',turn:'new',item:'a',text:'late'})
+  assert.equal(live.replies.get('a').text,'abc')
+  receive(id,{type:'approval',key:'k',details:{command:'pwd'}})
+  assert.equal(state.runs.get(state.runKey(session)).status,'waitingApproval')
+  receive(id,{type:'resolved',key:'k'})
+  assert.equal(state.runs.get(state.runKey(session)).status,'running')
+  finish({status:'completed'})
+  await retry
+  assert.equal(turns.has(id),false)
+  assert.equal(occupied.has(id),false)
+  assert.equal(state.drafts.get(id),'first')
+  assert.equal(state.runs.get(state.runKey(session)).status,'completed')
+  state.drafts.delete(id)
+  canSend.value = false
+})
+
+test('background stop queues a read behind the in-flight poll and retries delayed writes only briefly', async t => {
+  const state = await vite.ssrLoadModule('/src/workbench.ts')
+  const { useConversation } = await vite.ssrLoadModule('/src/useConversation.ts')
+  const selected = shallowRef({id:'demo',nativeID:'native',agent:'cursor',roots:['/demo']})
+  const previous = state.current.value
+  state.current.value = {id:'demo'}
+  const pending = []
+  let tick, conversation
+  const listeners = {addEventListener(){},removeEventListener(){}}
+  globalThis.document = {...listeners, hidden:true}
+  globalThis.window = {...listeners, setInterval(cb){tick = cb}, clearInterval(){},setTimeout:()=>0,
+    __TAURI__:{core:{invoke:async (_, {input}) => input.op === 'read'
+      ? {cursor:'first',messages:[]} : new Promise(resolve => pending.push(resolve))}}}
+  const {createApp} = createRenderer({createComment:()=>({}),insert(){},remove(){},parentNode(){}})
+  const app = createApp({setup(){conversation = useConversation(selected); return () => null}})
+  t.after(() => {
+    app.unmount()
+    state.clearHookState('cursor')
+    state.current.value = previous
+    delete globalThis.window
+    delete globalThis.document
+  })
+  const flush = () => new Promise(resolve => setImmediate(resolve))
+  app.mount({})
+  await flush()
+  const event = {...selected.value,status:'running',turn:'test',time:Date.now()}
+  state.updateRun(event,true)
+  await flush()
+  assert.equal(state.hookReceipts.has('cursor:beforeSubmitPrompt'),false)
+  state.updateRun({...event,hook:'stop',time:event.time+1,status:'completed'})
+  await flush()
+  assert.equal(state.hookReceipts.get('cursor:stop'),event.time+1)
+  assert.equal(pending.length,1)
+  pending.shift()(null)
+  await flush()
+  assert.equal(pending.length,1)
+  pending.shift()(null)
+  await flush()
+  for (let i=0;i<3;i++) {
+    tick()
+    pending.shift()({append:true,cursor:'last',messages:[{id:'last',role:'assistant',text:'answer'}]})
+    await flush()
+  }
+  tick()
+  assert.equal(pending.length,0)
+  assert.equal(conversation.messages.value.length,1)
+  assert.equal(conversation.messages.value[0].text,'answer')
+  state.clearHookState('cursor')
+  assert.equal(state.hookReceipts.has('cursor:stop'),false)
+  assert.equal(conversation.status.value,undefined)
 })
