@@ -11,7 +11,8 @@ use std::{
 };
 use wait_timeout::ChildExt;
 
-const STATUS_LIMIT: usize = 512 * 1024;
+const STATUS_LIMIT: usize = 8 * 1024 * 1024;
+const CHANGE_LIMIT: usize = 5000;
 pub const TEXT_LIMIT: usize = 192 * 1024;
 
 #[derive(Clone, Serialize, Debug)]
@@ -171,7 +172,7 @@ fn parse(tree: &mut Tree, bytes: &[u8]) {
             continue;
         };
         let mut add = |group: &'static str, code: u8| {
-            if tree.changes.len() >= 500 {
+            if tree.changes.len() >= CHANGE_LIMIT {
                 tree.partial = true;
                 return;
             }
@@ -557,7 +558,12 @@ mod tests {
 
         let mut tree = Tree::default();
         parse(&mut tree, &b"MM item\0".repeat(300));
+        assert!(!tree.partial);
+        assert_eq!(tree.changes.len(), 600);
+
+        let mut tree = Tree::default();
+        parse(&mut tree, &b"MM item\0".repeat(2501));
         assert!(tree.partial);
-        assert_eq!(tree.changes.len(), 500);
+        assert_eq!(tree.changes.len(), 5000);
     }
 }
