@@ -121,10 +121,16 @@ def live_activity():
     sys.path.insert(0, str(resources))
     from hooks import recent_events
     statuses = recent_events(Path.home())
-    return {"activity": latest_session_activity(statuses), "statuses": statuses}
+    known = set()
+    activity = latest_session_activity(statuses, known)
+    if known:
+        statuses = [item for item in statuses
+                    if item.get("agent") != "codex" or not item.get("hook")
+                    or item.get("nativeID") in known]
+    return {"activity": activity, "statuses": statuses}
 
 
-def _session_times(agent, home, statuses=None):
+def _session_times(agent, home, statuses=None, known=None):
     if agent == "cursor":
         for _, _, created, updated, _, _, roots, tracked in cursor_session_headers(home):
             yield tracked or roots[:1], activity_time(updated) or activity_time(created)
@@ -134,6 +140,8 @@ def _session_times(agent, home, statuses=None):
     turns = recent_turns(home, now) if statuses is not None and agent == "codex" else {}
     cutoff = activity_time(now - 1800)
     for row in lister(home):
+        if known is not None and agent == "codex":
+            known.add(row["session_id"])
         if statuses is not None and agent == "codex" and row["roots"]:
             stamp = row["updated_at"] or row["created_at"]
             if row["session_id"] in turns or (stamp and stamp >= cutoff):
@@ -147,11 +155,11 @@ def _session_times(agent, home, statuses=None):
         yield row["roots"], row["updated_at"] or row["created_at"]
 
 
-def latest_session_activity(statuses=None):
+def latest_session_activity(statuses=None, known=None):
     latest = {}
     for agent in AGENTS:
         try:
-            for roots, stamp in _session_times(agent, Path.home(), statuses):
+            for roots, stamp in _session_times(agent, Path.home(), statuses, known):
                 if stamp:
                     for root in roots:
                         latest[root] = max(latest.get(root, ""), stamp)

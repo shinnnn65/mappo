@@ -26,6 +26,14 @@ def event_data(agent, event, data):
     native = data.get("conversation_id") or data.get("conversationId") or data.get("session_id")
     if not isinstance(native, str) or not native or len(native) > 256:
         return
+    if agent == "codex" and event == "UserPromptSubmit":
+        transcript = data.get("transcript_path")
+        if "transcript_path" in data and not (
+                isinstance(transcript, str) and transcript.strip()):
+            return
+        prompt = data.get("prompt")
+        if isinstance(prompt, str) and not prompt.strip():
+            return
     variant = ""
     if agent == "antigravity":
         source = (data.get("transcriptPath") or data.get("artifactDirectoryPath")

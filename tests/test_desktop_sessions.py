@@ -321,6 +321,15 @@ class DesktopSessionsTest(unittest.TestCase):
         self.assertEqual(event("antigravity", "Stop", payload)["roots"], ["/workspace/hello world"])
         self.assertEqual(event("antigravity", "PreToolUse", payload)["status"], "waitingInput")
         self.assertEqual(event("codex", "PermissionRequest", payload)["status"], "waitingApproval")
+        self.assertIsNone(event("codex", "UserPromptSubmit", {
+            "session_id": "prewarm", "turn_id": "round", "cwd": "/demo",
+            "prompt": "", "transcript_path": None}))
+        self.assertIsNone(event("codex", "UserPromptSubmit", {
+            "session_id": "prewarm", "turn_id": "round", "cwd": "/demo",
+            "prompt": "base", "transcript_path": None}))
+        self.assertEqual(event("codex", "UserPromptSubmit", {
+            "session_id": "sample", "turn_id": "round", "cwd": "/demo",
+            "prompt": "hello", "transcript_path": "/demo/rollout.jsonl"})["status"], "running")
         # Use a short private directory to fit Darwin's Unix socket path limit.
         with tempfile.TemporaryDirectory(dir="/tmp") as folder, socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
             home = Path(folder).resolve()

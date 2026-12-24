@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -852,6 +853,27 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(activity(), {
             str(self.repo): activity_time(1795765000000), str(other): activity_time(1795770000000)
         })
+
+    def test_desktop_live_activity_drops_ephemeral_codex_prewarm(self):
+        tid = "01a2170d-4a3f-7893-80a8-73f1ab793f8a"
+        self._seed_codex(tid=tid)
+        now = int(time.time() * 1000)
+        state = self.home / ".config/mappo/hooks-state.json"
+        state.parent.mkdir(parents=True)
+        state.write_text(json.dumps({"events": [
+            {"agent": "codex", "variant": "", "nativeID": tid, "hook": "UserPromptSubmit",
+             "status": "running", "time": now, "turn": "real-turn", "roots": [str(self.repo)]},
+            {"agent": "codex", "variant": "", "nativeID": "ephemeral-prewarm",
+             "hook": "UserPromptSubmit", "status": "running", "time": now,
+             "turn": "prewarm-turn", "roots": [str(self.repo)]},
+        ], "received": {}}))
+        source = Path(__file__).resolve().parents[1] / "apps/desktop/bridge/discover.py"
+        result = json.loads(subprocess.check_output(
+            [sys.executable, "-IB", source, "live"], cwd=self.home,
+            env=dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home))
+        ))
+        self.assertEqual({item["agent"] + ":" + item["nativeID"] for item in result["statuses"]},
+                         {"codex:" + tid})
 
     def test_cli_sessions_and_handoff_e2e(self):
         self._seed_codex()
