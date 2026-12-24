@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { readFile } from 'node:fs/promises'
+import { access, readFile } from 'node:fs/promises'
 import { createServer } from 'vite'
 import { createRenderer, createSSRApp, h, shallowRef } from 'vue'
 import { renderToString } from 'vue/server-renderer'
@@ -501,9 +501,9 @@ test('one status button toggles change views and tree indentation stays proporti
   assert.equal(state.prefs.changeView, 'flat')
   state.toggleChangeView()
   assert.equal(state.prefs.changeView, 'tree')
-  assert.equal(treeIndent(0), '6px')
-  assert.equal(treeIndent(3, 12), '48px')
-  assert.equal(treeIndent(8, 12), '98px')
+  assert.equal(treeIndent(0), '20px')
+  assert.equal(treeIndent(3, 12), '62px')
+  assert.equal(treeIndent(8, 12), '112px')
 })
 
 test('change view replaces only files inside state panels and preserves outer sections', async t => {
@@ -537,8 +537,16 @@ test('change view replaces only files inside state panels and preserves outer se
   for (const text of ['全部目录','repo','当前','main','未暂存','docs','architecture.md','package.json']) {
     assert.match(tree, new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   }
+  assert.doesNotMatch(tree, /class="[^"]*\bbranch-row\b/)
+  assert.doesNotMatch(tree, /wt-warn/)
   assert.match(tree, /tree-folder/)
   assert.doesNotMatch(tree, /file-dir/)
+  assert.match(tree, /data-icon="folder_type_docs_opened\.svg"/)
+  assert.match(tree, /data-icon="file_type_markdown\.svg"/)
+  assert.match(tree, /data-icon="file_type_npm\.svg"/)
+  assert.match(tree, /class="change-nodes tree-guides"/)
+  assert.match(tree, /--guide-x:26px/)
+  assert.match(tree, /--guide-x:36px/)
   state.prefs.changeView = 'flat'
   const flat = await render()
   for (const text of ['全部目录','repo','当前','main','未暂存','architecture.md','package.json']) {
@@ -546,6 +554,128 @@ test('change view replaces only files inside state panels and preserves outer se
   }
   assert.match(flat, /file-dir/)
   assert.doesNotMatch(flat, /tree-folder/)
+  assert.doesNotMatch(flat, /tree-guides/)
+  assert.match(flat, /data-icon="file_type_markdown\.svg"/)
+  assert.match(flat, /data-icon="file_type_npm\.svg"/)
+  state.trees.value = [{root, repo:root+'/.git', branch:'main', linked:false,
+    missing:false, error:'', partial:true, changes:[
+      {path:'docs/architecture/architecture.md', group:'未暂存', status:'M'}
+    ]}]
+  const partial = await render()
+  assert.match(partial, /class="repo-head"/)
+  assert.match(partial, /class="row-warn"/)
+  assert.match(partial, /部分结果/)
+  assert.match(partial, /aria-label="重试"/)
+  assert.doesNotMatch(partial, /class="[^"]*\bbranch-row\b/)
+  assert.doesNotMatch(partial, /wt-warn/)
+})
+
+test('repos with worktrees keep separate current and linked branch rows with inline warnings', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = {
+    documentElement: { dataset: {}, style: { setProperty() {} } },
+    querySelector: () => null
+  }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts')
+  const { default: Changes } = await vite.ssrLoadModule('/src/Changes.vue')
+  const { default: Icon } = await vite.ssrLoadModule('/src/Icon.vue')
+  const root = '/example/repo'
+  const worktree = '/example/worktree'
+  state.current.value = {id:'demo', roots:[root]}
+  state.trees.value = [
+    {root, repo:root+'/.git', branch:'main', linked:false, missing:false, error:'',
+      partial:true, changes:[{path:'README.md', group:'未暂存', status:'M'}]},
+    {root:worktree, repo:root+'/.git', branch:'feature/icons', linked:true, missing:false,
+      error:'', partial:true, changes:[{path:'icon.svg', group:'未跟踪', status:'?'}]}
+  ]
+  state.folded.clear()
+  const app = createSSRApp({ render: () => h(Changes) })
+  app.component('Icon', Icon)
+  const html = await renderToString(app)
+  assert.equal((html.match(/class="[^"]*\bbranch-row\b/g) || []).length, 2)
+  assert.match(html, /当前/)
+  assert.match(html, /工作树/)
+  assert.match(html, /部分结果/)
+  assert.match(html, /aria-label="重试"/)
+  assert.match(html, /class="row-actions push"/)
+  assert.doesNotMatch(html, /wt-warn/)
+})
+
+test('file tree and change tree draw vertical indent guides per expanded subtree', async () => {
+  const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8')
+  assert.match(css, /\.change-nodes\s*\{[^}]*display:\s*flex[^}]*gap:\s*1px/s)
+  assert.match(css, /\.tree-guides\s*\{[^}]*position:\s*relative/s)
+  assert.match(css, /\.tree-guides::before\s*\{[^}]*left:\s*var\(--guide-x\)[^}]*width:\s*1px/s)
+  assert.match(css, /\.tree-guides::before\s*\{[^}]*background:\s*var\(--line\)/s)
+  const fileTree = await readFile(new URL('../src/FileTree.vue', import.meta.url), 'utf8')
+  assert.match(fileTree, /'tree-guides':\s*depth > 0/)
+  assert.match(fileTree, /--guide-x/)
+  assert.match(fileTree, /depth\*14\+1/)
+  const changeNodes = await readFile(new URL('../src/ChangeNodes.vue', import.meta.url), 'utf8')
+  assert.match(changeNodes, /class="change-nodes"/)
+  assert.match(changeNodes, /'tree-guides':\s*\(depth\|\|0\) > 0/)
+  assert.match(changeNodes, /--guide-x/)
+  assert.match(changeNodes, /\(depth\|\|0\)\*10\+16/)
+})
+
+test('change status groups stay flat and branch rows use a full-width header background', async () => {
+  const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8')
+  assert.match(css, /\.wt-changes\s*\{[^}]*padding:\s*0 4px 6px/s)
+  assert.match(css, /\.group\s*\{[^}]*padding:\s*4px 8px/s)
+  assert.match(css, /\.group\s*\{[^}]*background:\s*transparent/s)
+  assert.doesNotMatch(css, /\.group\s*\{[^}]*background:\s*color-mix/s)
+  assert.match(css, /\.branch-row\s*\{[^}]*width:\s*100%[^}]*background:\s*color-mix\(in srgb, var\(--repo-head-bg\) 68%, transparent\)/s)
+  assert.match(css, /\.branch-row\.is-collapsible:hover\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--hover\), var\(--repo-head-bg\)/s)
+  assert.match(css, /\.repo-main\s*\{[^}]*justify-content:\s*flex-start/s)
+  assert.match(css, /\.branch-main\s*\{[^}]*justify-content:\s*flex-start/s)
+  assert.match(css, /\.group:hover\s*\{[^}]*background:\s*var\(--hover\)/s)
+  const { treeIndent } = await vite.ssrLoadModule('/src/changeTree.ts')
+  assert.equal(treeIndent(0), '20px')
+})
+
+test('file icons follow vscode-icons names, extensions, folders and themes', async () => {
+  const { resolveFileIcon } = await vite.ssrLoadModule('/src/fileIcons.ts')
+  assert.equal(resolveFileIcon('package.json'), 'file_type_npm.svg')
+  assert.equal(resolveFileIcon('data.json'), 'file_type_json.svg')
+  assert.equal(resolveFileIcon('data.json', { light: true }), 'file_type_light_json.svg')
+  assert.equal(resolveFileIcon('src/vitest.config.ts'), 'file_type_vitest.svg')
+  assert.equal(resolveFileIcon('src/index.test.ts'), 'file_type_testts.svg')
+  assert.equal(resolveFileIcon('Dockerfile'), 'file_type_docker.svg')
+  assert.equal(resolveFileIcon('Makefile'), 'file_type_gnu.svg')
+  assert.equal(resolveFileIcon('src/App.vue'), 'file_type_vue.svg')
+  assert.equal(resolveFileIcon('meson.build'), 'file_type_meson.svg')
+  assert.equal(resolveFileIcon('src/app.kt'), 'file_type_kotlin.svg')
+  assert.equal(resolveFileIcon('src/Widget.jsx'), 'file_type_reactjs.svg')
+  assert.equal(resolveFileIcon('src/main.rs'), 'file_type_rust.svg')
+  assert.equal(resolveFileIcon('src/main.rs', { light: true }), 'file_type_light_rust.svg')
+  assert.equal(resolveFileIcon('data.jsonc', { light: true }), 'file_type_light_json.svg')
+  assert.equal(resolveFileIcon('unknown.xyz'), 'default_file.svg')
+  assert.equal(resolveFileIcon('src', { directory: true }), 'folder_type_src.svg')
+  assert.equal(resolveFileIcon('src', { directory: true, expanded: true }), 'folder_type_src_opened.svg')
+  assert.equal(resolveFileIcon('unmapped', { directory: true, expanded: true }), 'default_folder_opened.svg')
+})
+
+test('generated file icon map references bundled SVG assets', async () => {
+  const map = JSON.parse(await readFile(new URL('../src/generated/vscode-file-icons.json', import.meta.url), 'utf8'))
+  const names = new Set([map.file, map.folder, map.folderExpanded])
+  for (const key of ['fileNames', 'extensions', 'extensions2', 'light']) {
+    for (const file of Object.values(map[key])) names.add(file)
+  }
+  for (const pair of Object.values(map.folders)) for (const file of pair) names.add(file)
+  for (const file of names) await access(new URL(`../public/file-icons/${file}`, import.meta.url))
+  assert.ok(names.size > 1000)
+})
+
+test('file tree and change views share the file icon component', async () => {
+  for (const file of ['FileTree.vue', 'ChangeNodes.vue', 'Changes.vue']) {
+    const source = await readFile(new URL(`../src/${file}`, import.meta.url), 'utf8')
+    assert.match(source, /import FileIcon from '\.\/FileIcon\.vue'/)
+    assert.match(source, /<FileIcon/)
+  }
 })
 
 test('icon buttons and groups share one set of sizing and spacing tokens', async () => {

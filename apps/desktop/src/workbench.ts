@@ -299,9 +299,10 @@ export const drafts = reactive(new Map<string, string>())
 const media = matchMedia('(prefers-color-scheme: dark)')
 const dark = ref(media.matches)
 media.onchange = () => dark.value = media.matches
+export const appTheme = computed(() => prefs.appearance === '深色' ||
+  (prefs.appearance === '系统' && dark.value) ? 'dark' : 'light')
 watchEffect(() => {
-  document.documentElement.dataset.theme = prefs.appearance === '深色' ||
-    (prefs.appearance === '系统' && dark.value) ? 'dark' : 'light'
+  document.documentElement.dataset.theme = appTheme.value
   document.documentElement.style.setProperty('--chat-size', prefs.chatFontSize + 'px')
 })
 

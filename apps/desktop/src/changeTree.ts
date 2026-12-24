@@ -68,5 +68,5 @@ export function changeFolders(rows: Row[]): string[] {
 }
 
 export function treeIndent(depth: number, extra = 0) {
-  return 6 + depth * 10 + extra + 'px'
+  return 20 + depth * 10 + extra + 'px'
 }

@@ -4,6 +4,7 @@ import { request, type Entry } from './bridge'
 import { current, revision, where, browse } from './workbench'
 import { pathMenu } from './menu'
 import { usePreview } from './usePreview'
+import FileIcon from './FileIcon.vue'
 const props = defineProps<{path:string; depth:number}>()
 const expanded = reactive(new Set<string>())
 const { content, message, load } = usePreview<Entry[]>()
@@ -29,14 +30,14 @@ function pick(item:Entry) {
 }
 </script>
 <template>
-  <div class="folder">
+  <div class="folder" :class="{'tree-guides': depth > 0}" :style="{'--guide-x': (depth*14+1)+'px'}">
     <small class="tree-head" v-if="!content?.length">{{message || '空目录'}}</small>
     <template v-for="item in content" :key="item.name">
       <button class="file-row file-tree" :title="relative(item.name)" :style="{paddingLeft:(depth*14+8)+'px'}"
         :class="{'is-active':where.path===relative(item.name)}" @click="pick(item)"
         @contextmenu.prevent="!item.directory && pathMenu($event,root,relative(item.name))">
         <Icon v-if="item.directory" :name="expanded.has(item.name)?'chevDown':'fwd'"/>
-        <Icon :name="item.directory?'folder':'doc'"/><span class="truncate">{{item.name}}</span>
+        <FileIcon :name="item.name" :directory="item.directory" :expanded="expanded.has(item.name)"/><span class="truncate">{{item.name}}</span>
       </button>
       <FileTree v-if="item.directory && expanded.has(item.name)" :path="relative(item.name)" :depth="depth+1"/>
     </template>
