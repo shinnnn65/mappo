@@ -13,6 +13,7 @@ import { init, workspaces, benchWorkspaces, search, current, settings, discoveri
   directoryFilter, directoryOptions, sourceFilter, sourceOptions, clearWorkspaceFilters,
   organized, organizerMode, openOrganizer, closeOrganizer, finishOnboarding, inboxOpen, draggingInboxId,
   addToWorkbench, ignoreWorkspaceItem, mergeModal, mergeIntoExistingWorkspace, prefs, toast,
+  adjustZoom, setZoom, ZOOM_STEP,
   workspaceName, renaming, saveWorkspaceName, edit, editing, save, choose, discover, refresh, step, tab, tabs, where, move } from './workbench'
 import { show, perform, menu, confirmation } from './menu'
 
@@ -50,7 +51,10 @@ function keydown(event: KeyboardEvent) {
     return
   }
   if (event.metaKey || event.ctrlKey) {
-    if (key === ',') settings.value = '常规'
+    if (key === '=' || key === '+') adjustZoom(ZOOM_STEP)
+    else if (key === '-' || key === '_') adjustZoom(-ZOOM_STEP)
+    else if (key === '0') void setZoom(1)
+    else if (key === ',') settings.value = '常规'
     else if (key === 'k') {
       settings.value = ''
       nextTick(() => box.value?.select())
@@ -125,6 +129,9 @@ async function submit() {
 }
 onMounted(() => {
   window.__TAURI__.event.listen('menu-action', ({payload}) => {
+    if (payload === 'zoomIn') return adjustZoom(ZOOM_STEP)
+    if (payload === 'zoomOut') return adjustZoom(-ZOOM_STEP)
+    if (payload === 'zoomReset') return void setZoom(1)
     const keys: Record<string,string> = { settings:',',open:'o',scan:'r',changes:'1',sessions:'2',overview:'3',files:'4',search:'k',refresh:'r' }
     if (keys[payload]) keydown(new KeyboardEvent('keydown',{key:keys[payload],metaKey:true,shiftKey:payload==='scan'}))
     if (where.tab==='变更' && !settings.value && !document.querySelector('dialog[open]')) {

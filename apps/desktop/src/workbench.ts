@@ -24,10 +24,17 @@ export interface Space {
 export const defaultSpace = 'default'
 export const defaults = {
   appearance: '系统', defaultAgent: 'cursor', defaultBrowserMode: '变更',
-  restoreLastWorkspace: true, watchChanges: true, chatFontSize: 14,
+  restoreLastWorkspace: true, watchChanges: true, chatFontSize: 14, zoom: 1,
   changeView: 'tree' as ChangeView,
   workspaceSort: 'activity' as SortMode,
   workspaceOrder: [] as string[]
+}
+export const MIN_ZOOM = 0.8
+export const MAX_ZOOM = 1.5
+export const ZOOM_STEP = 0.1
+export function normalizeZoom(value: unknown): number {
+  const num = typeof value === 'number' && Number.isFinite(value) ? value : 1
+  return Math.round(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, num)) * 10) / 10
 }
 export const prefs = reactive({
   ...defaults, lastWorkspace: '',
@@ -372,6 +379,19 @@ export async function copy(name: string) {
   await request('copy', '', { name })
   toast('已复制')
 }
+export async function setZoom(level: number, notify = true) {
+  const next = normalizeZoom(level)
+  prefs.zoom = next
+  try {
+    await request('zoom', '', { zoom: next })
+  } catch {
+    // Ignore when native IPC is unavailable (e.g. unit tests)
+  }
+  if (notify) toast(`界面缩放 ${Math.round(next * 100)}%`)
+}
+export function adjustZoom(delta: number) {
+  void setZoom(prefs.zoom + delta, true)
+}
 export function launch(agent: string, root = '', path = '', id = '') {
   return request('launch', current.value?.id, { agent, root, path, id })
 }
@@ -641,6 +661,8 @@ export async function init() {
     const prior = appearance === 'dark' ? '深色' : appearance === 'light' ? '浅色' : '系统'
     const loaded = data.prefs || (stored ? JSON.parse(stored) : {appearance: prior})
     Object.assign(prefs, loaded)
+    prefs.zoom = normalizeZoom(prefs.zoom)
+    if (prefs.zoom !== 1) void setZoom(prefs.zoom, false)
     prefs.organize = normalizeOrganizePrefs(loaded.organize)
     if (prefs.changeView !== 'flat') prefs.changeView = 'tree'
     watch(prefs, () => localStorage.setItem('preferences', JSON.stringify(prefs)), { immediate: true, deep: true })

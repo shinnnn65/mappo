@@ -1179,3 +1179,33 @@ test('resetWorkspaceLibrary clears saved state, resets rules and enters onboardi
   assert.equal(state.settings.value, '')
   assert.equal(state.organizerMode.value, 'onboarding')
 })
+
+test('global zoom normalizes, clamps and invokes native zoom IPC', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  const zoomCalls = []
+  globalThis.window = {
+    setTimeout: () => 0, clearTimeout() {},
+    __TAURI__: { core: { invoke: async (_, { input }) => {
+      if (input.op === 'zoom') zoomCalls.push(input.zoom)
+      return input.zoom
+    } } }
+  }
+  t.after(() => {
+    delete globalThis.matchMedia
+    delete globalThis.document
+    delete globalThis.window
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts?zoom-test')
+  assert.equal(state.normalizeZoom(undefined), 1)
+  assert.equal(state.normalizeZoom(0.3), 0.8)
+  assert.equal(state.normalizeZoom(2.4), 1.5)
+  assert.equal(state.normalizeZoom(1.14), 1.1)
+  await state.setZoom(1.2)
+  assert.equal(state.prefs.zoom, 1.2)
+  state.adjustZoom(0.5)
+  assert.equal(state.prefs.zoom, 1.5)
+  await state.setZoom(1, false)
+  assert.equal(state.prefs.zoom, 1)
+  assert.deepEqual(zoomCalls.slice(-3), [1.2, 1.5, 1])
+})

@@ -118,6 +118,7 @@ interface Operations {
   generated: null
   launch: null
   copy: null
+  zoom: number
   remove: null
   watch: boolean
   status: Tree[]

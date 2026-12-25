@@ -34,6 +34,7 @@ struct Input {
     path: String,
     group: String,
     id: String,
+    zoom: Option<f64>,
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -181,6 +182,18 @@ fn execute(app: tauri::AppHandle, input: Input) -> Result<Value, String> {
                 .and_then(|mut clipboard| clipboard.set_text(input.name))
                 .map_err(|_| "无法写入剪贴板")?;
             return Ok(Value::Null);
+        }
+        "zoom" => {
+            let raw = input.zoom.unwrap_or(1.0);
+            let scale = if raw.is_finite() {
+                (raw.clamp(0.8, 1.5) * 10.0).round() / 10.0
+            } else {
+                1.0
+            };
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_zoom(scale).map_err(|_| "缩放设置失败")?;
+            }
+            return Ok(json!(scale));
         }
         "watch" if !input.enabled => {
             return Ok(json!(app.state::<watch::Monitor>().set(
@@ -380,7 +393,7 @@ async fn desktop(app: tauri::AppHandle, input: Input) -> Result<Value, String> {
 
 #[cfg(target_os = "macos")]
 fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItem, Submenu};
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
     let menu = Menu::default(app)?;
     let items = menu.items()?;
     if let Some(application) = items.first().and_then(|item| item.as_submenu()) {
@@ -397,6 +410,21 @@ fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> 
         file.insert(
             &MenuItem::with_id(app, "scan", "重新扫描工作区", true, Some("Cmd+Shift+R"))?,
             1,
+        )?;
+    }
+    if let Some(view) = items.get(3).and_then(|item| item.as_submenu()) {
+        view.insert(&PredefinedMenuItem::separator(app)?, 0)?;
+        view.insert(
+            &MenuItem::with_id(app, "zoomReset", "实际大小", true, Some("Cmd+0"))?,
+            0,
+        )?;
+        view.insert(
+            &MenuItem::with_id(app, "zoomOut", "缩小", true, Some("Cmd+Minus"))?,
+            0,
+        )?;
+        view.insert(
+            &MenuItem::with_id(app, "zoomIn", "放大", true, Some("Cmd+Equal"))?,
+            0,
         )?;
     }
     let nav = Submenu::new(app, "导航", true)?;

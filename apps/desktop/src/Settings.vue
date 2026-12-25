@@ -3,7 +3,8 @@ import { computed, ref, reactive, watch } from 'vue'
 import { request, type HookConfig, type Workspace } from './bridge'
 import { settings, saved, detected, workspaceName, current, workspaces, openWorkspace, revealWorkspace, prefs, defaults, choose, edit, discover, discovering,
   agents, hookAgents, label, tabs, toast, configPath, hookReceipts, clearHookState,
-  organized, openOrganizer, resetOrganizeRules, resetWorkspaceLibrary, activeDotComparison } from './workbench'
+  organized, openOrganizer, resetOrganizeRules, resetWorkspaceLibrary, activeDotComparison,
+  adjustZoom, setZoom, ZOOM_STEP, MIN_ZOOM, MAX_ZOOM } from './workbench'
 import { confirmAction } from './menu'
 import AgentIcon from './AgentIcon.vue'
 const query = ref('')
@@ -19,6 +20,7 @@ const sections = [
 const shortcuts = [
   ['打开目录','⌘O'],['搜索工作区','⌘K'],['刷新当前工作区','⌘R'],['重新扫描工作区','⇧⌘R'],
   ['切换一级视图','⌘1 – ⌘4'],['后退 / 前进','⌘[ / ⌘]'],['上一项 / 下一项变更','K / J'],
+  ['放大 / 缩小 / 实际大小','⌘+ / ⌘- / ⌘0'],
   ['发送会话消息','⌘↩'],['打开设置','⌘,'],['返回应用','Esc']
 ]
 const groups = computed(() => [
@@ -104,6 +106,7 @@ function reset() {
   confirmAction('重置应用偏好？','恢复默认外观、应用、变更显示、启动、监听和整理规则，保留已保存的工作区与整理决定。',() => {
     Object.assign(prefs,defaults)
     resetOrganizeRules()
+    void setZoom(1,false)
     toast('已重置应用偏好')
   })
 }
@@ -157,6 +160,13 @@ function confirmInitialize() {
           <label class="settings-row"><strong>对话正文字号</strong>
             <select v-model.number="prefs.chatFontSize"><option value="13">紧凑 (13)</option><option value="14">标准 (14)</option><option value="15">宽松 (15)</option></select>
           </label>
+          <div class="settings-row"><div><strong>界面缩放</strong><span>也可使用 ⌘+ / ⌘- 调整，⌘0 恢复 100%</span></div>
+            <div class="seg zoom-ctrl">
+              <button aria-label="缩小界面" :disabled="prefs.zoom<=MIN_ZOOM" @click="adjustZoom(-ZOOM_STEP)">−</button>
+              <button class="zoom-value" title="点击恢复 100%" @click="setZoom(1)">{{Math.round(prefs.zoom*100)}}%</button>
+              <button aria-label="放大界面" :disabled="prefs.zoom>=MAX_ZOOM" @click="adjustZoom(ZOOM_STEP)">+</button>
+            </div>
+          </div>
         </div>
         <div class="settings-card" v-else-if="settings==='键盘快捷键'">
           <div v-for="[name,key] in shortcuts" :key="name" class="settings-row"><strong>{{name}}</strong><kbd>{{key}}</kbd></div>
