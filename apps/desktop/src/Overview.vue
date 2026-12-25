@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { nameOf } from './bridge'
-import { browse, workspaceName, current, repos, rows, reveal, select, tab, treeAt } from './workbench'
+import AgentIcon from './AgentIcon.vue'
+import { browse, workspaceName, current, repos, rows, reveal, select, tab, treeAt, organized, openOrganizer, promoteIncludedToWorkbench } from './workbench'
 import { branchMenu, pathMenu, treeMenu } from './menu'
 const filtered = ref(false)
+const includedOpen = ref(false)
+const includedSources = computed(() =>
+  current.value ? organized.value.included.filter(entry => entry.workspaceId === current.value!.id) : []
+)
 const entries = computed(() => current.value!.roots.map(path => {
   const tree = treeAt(path)
   const repo = repos.value.find(r => r.id === tree?.repo)
@@ -18,12 +23,13 @@ const entries = computed(() => current.value!.roots.map(path => {
         <div class="grow">
           <h2>工作区概览</h2>
           <p>{{workspaceName(current)}} · {{current?.roots.length}} 个目录 · {{repos.length}} 个仓库 ·
-            <button class="link-btn" @click="tab('变更')">{{rows.length}} 项变更</button></p>
+            <button class="link-btn" @click="tab('变更')">{{rows.length}} 项变更</button><template v-if="includedSources.length"> · 已纳入 {{includedSources.length}} 条原生来源</template></p>
           <div class="src-pills">
             <span v-for="source in current?.sources" :key="source" class="src-pill">{{source}}</span>
             <button v-if="current?.workspaceFile" class="src-pill is-file" :title="current.workspaceFile" @click="reveal('','','source')">
               <Icon name="doc"/>{{nameOf(current.workspaceFile)}}
             </button>
+            <button class="src-pill is-file" @click="openOrganizer('discovered')">管理发现</button>
           </div>
         </div>
               <svg class="line-art" viewBox="0 0 152 74" aria-hidden="true">
@@ -52,6 +58,25 @@ const entries = computed(() => current.value!.roots.map(path => {
           <button class="icon-btn" @click="pathMenu($event,path)"><Icon name="more"/></button>
         </div>
         <p v-if="!entries.length" class="empty">当前没有可显示的变更</p>
+      </div>
+      <div v-if="includedSources.length" class="org-card">
+        <button class="subsumed-toggle" @click="includedOpen = !includedOpen">
+          <span class="subsumed-toggle-left"><Icon name="stack"/>已纳入的原生来源 <span class="org-pill is-purple tabular">{{includedSources.length}}</span></span>
+          <Icon :name="includedOpen ? 'chevDown' : 'fwd'"/>
+        </button>
+        <div v-if="includedOpen" class="source-fold-list">
+          <div v-for="entry in includedSources" :key="entry.item.id" class="org-row">
+            <div class="org-row-left">
+              <AgentIcon v-if="entry.item.agents?.[0]" :agent="entry.item.agents[0]" :size="16"/>
+              <Icon v-else name="folder"/>
+              <div class="dir-text">
+                <div class="dir-name">{{workspaceName(entry.item)}}</div>
+                <div class="org-row-sub">{{entry.reason}} · {{entry.item.sources.join(' / ')}}</div>
+              </div>
+            </div>
+            <button class="action-btn" @click="promoteIncludedToWorkbench(entry.item.id)">放到工作台</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>

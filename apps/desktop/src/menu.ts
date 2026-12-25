@@ -1,5 +1,9 @@
 import { shallowRef } from 'vue'
-import { copy, launch, reveal, agents, label, toast, current, inspect, browse, where, edit, saved, fullPath, visibleSpaces, moveWorkspace, renameWorkspace } from './workbench'
+import {
+  copy, launch, reveal, agents, label, toast, current, inspect, browse, where, edit, saved,
+  fullPath, visibleSpaces, moveWorkspace, renameWorkspace, prefs, benchWorkspaces, mergeModal,
+  moveWorkspaceToSpace, ignoreWorkspaceItem, removeFromWorkbench
+} from './workbench'
 import { nameOf, type Tree, type Workspace } from './bridge'
 
 type Run = () => unknown
@@ -24,14 +28,36 @@ export async function perform(run: Run) {
 export function workspaceMenu(event: MouseEvent, item: Workspace) {
   const items = visibleSpaces.value.find(g => g.sort === 'manual' && g.items.includes(item))?.items || []
   const index = items.indexOf(item)
-  show(event, [
+  const otherSpaces = prefs.spaces.filter(space => !space.members.includes(item.id) &&
+    !(space.id === 'default' && prefs.spaces.every(s => !s.members.includes(item.id))))
+  const actions: Action[] = [
     {title:'重命名工作区…', run: () => renameWorkspace(item)},
     ...(item === current.value ? [{title:'在文件管理器中显示', run: () => reveal()}] : []),
     {title:'复制目录列表', run: () => copy(item.roots.join('\n'))},
-    {title:saved.value.some(w => w.id === item.id) ? '编辑工作区…' : '保存为工作区…', run: () => edit(item)},
+    {title:'编辑工作区…', run: () => edit(item)},
+    ...(benchWorkspaces.value.length > 1
+      ? [{title:'并入其他工作区…', run: () => { mergeModal.value = { kind: 'workspace', sourceId: item.id } }}]
+      : []),
+    ...(otherSpaces.length > 0
+      ? [{title:'移入空间', submenu: otherSpaces.map(space => ({
+          title: space.name,
+          run: () => moveWorkspaceToSpace(item.id, space.id)
+        }))}]
+      : []),
     ...(index > 0 ? [{title:'上移', run: () => moveWorkspace(item.id, items[index-1].id)}] : []),
     ...(index >= 0 && index < items.length - 1 ? [{title:'下移', run: () => moveWorkspace(item.id, items[index+1].id, true)}] : [])
-  ])
+  ]
+  const isSaved = saved.value.some(w => w.id === item.id)
+  if (!isSaved) {
+    const editIdx = actions.findIndex(a => a.title === '编辑工作区…')
+    if (editIdx >= 0) actions[editIdx].title = '保存为工作区…'
+  }
+  actions.push(separator)
+  if (!isSaved && prefs.organize.rules.newToInbox) {
+    actions.push({title:'移回「发现」', run: () => removeFromWorkbench(item.id)})
+  }
+  actions.push({title:'忽略工作区', run: () => ignoreWorkspaceItem(item.id)})
+  show(event, actions)
 }
 export function openAgent(event: MouseEvent, agent: string) {
   const roots = current.value!.roots

@@ -6,8 +6,13 @@ import WorkspaceGroups from './WorkspaceGroups.vue'
 import FilterPopover from './FilterPopover.vue'
 import WorkspaceView from './WorkspaceView.vue'
 import Settings from './Settings.vue'
-import { init, workspaces, search, current, settings, discovering, discoveryError, notice, busy,
+import Onboarding from './Onboarding.vue'
+import Organizer from './Organizer.vue'
+import { ageLabel } from './organizer'
+import { init, workspaces, benchWorkspaces, search, current, settings, discovering, discoveryError, notice, toastUndo, runToastUndo, busy,
   directoryFilter, directoryOptions, sourceFilter, sourceOptions, clearWorkspaceFilters,
+  organized, organizerMode, openOrganizer, closeOrganizer, finishOnboarding, inboxOpen, draggingInboxId,
+  addToWorkbench, ignoreWorkspaceItem, mergeModal, mergeIntoExistingWorkspace, prefs, toast,
   workspaceName, renaming, saveWorkspaceName, edit, editing, save, choose, discover, refresh, step, tab, tabs, where, move } from './workbench'
 import { show, perform, menu, confirmation } from './menu'
 
@@ -40,6 +45,8 @@ function keydown(event: KeyboardEvent) {
   if (key === 'escape') {
     if (menu.value) menu.value = undefined
     else if (settings.value) settings.value = ''
+    else if (organizerMode.value === 'onboarding') finishOnboarding()
+    else if (organizerMode.value) closeOrganizer()
     return
   }
   if (event.metaKey || event.ctrlKey) {
@@ -61,9 +68,9 @@ function keydown(event: KeyboardEvent) {
     step(key === 'j' ? 1 : -1)
   }
 }
-watch([editing, confirmation, renaming], async () => {
+watch([editing, confirmation, renaming, mergeModal], async () => {
   await nextTick()
-  if (editing.value || confirmation.value || renaming.value) {
+  if (editing.value || confirmation.value || renaming.value || mergeModal.value) {
     dialog.value?.showModal()
     if (renaming.value) dialog.value?.querySelector('input')?.select()
   }
@@ -73,6 +80,37 @@ function cancel() {
   editing.value = undefined
   confirmation.value = undefined
   renaming.value = undefined
+  mergeModal.value = undefined
+}
+const mergeSource = computed(() =>
+  mergeModal.value ? workspaces.value.find(w => w.id === mergeModal.value!.sourceId) : undefined
+)
+const mergeTarget = computed(() =>
+  mergeModal.value?.targetId ? workspaces.value.find(w => w.id === mergeModal.value!.targetId) : undefined
+)
+const mergeCandidates = computed(() =>
+  mergeModal.value ? benchWorkspaces.value.filter(w => w.id !== mergeModal.value!.sourceId) : []
+)
+async function confirmMerge(targetId: string) {
+  const source = mergeSource.value
+  const target = workspaces.value.find(w => w.id === targetId)
+  mergeModal.value = undefined
+  if (!source || !target) return
+  try {
+    await mergeIntoExistingWorkspace([source.id], target)
+  } catch (error) {
+    toast(String(error))
+  }
+}
+function inboxDragStart(event: DragEvent, id: string) {
+  draggingInboxId.value = id
+  if (event.dataTransfer) {
+    event.dataTransfer.setData('text/plain', id)
+    event.dataTransfer.effectAllowed = 'move'
+  }
+}
+function inboxDragEnd() {
+  draggingInboxId.value = ''
 }
 function confirmNow() {
   const action = confirmation.value!.run
@@ -111,7 +149,9 @@ onMounted(() => {
     <div class="progress-line" :class="{'is-active':discovering || busy}"></div>
     <div class="accent-hairline"></div>
     <Settings v-if="settings" />
-    <aside v-show="!settings" class="sidebar">
+    <Onboarding v-else-if="organizerMode === 'onboarding'" />
+    <Organizer v-else-if="organizerMode === 'manage'" />
+    <aside v-show="!settings && !organizerMode" class="sidebar">
       <div class="sidebar-chrome" data-tauri-drag-region><small>MAPPO</small></div>
       <div class="sidebar-search-row icon-bar">
         <div class="search-box"><Icon name="search" />
@@ -138,7 +178,7 @@ onMounted(() => {
           {title:'选择多个目录…',run:choose},
           ...(current ? [{title:'设置当前工作区…',run:()=>edit(current!)}] : [])
         ])"><Icon name="plus"/></button>
-        <button class="icon-btn" aria-label="重新扫描" title="重新扫描" :class="{'is-spinning':discovering}" :disabled="discovering" @click="discover"><Icon name="refresh"/></button>
+        <button class="icon-btn" aria-label="重新扫描" title="重新扫描" :class="{'is-spinning':discovering}" :disabled="discovering" @click="discover(false)"><Icon name="refresh"/></button>
       </div>
       <div v-if="hasFilters" class="active-chips ws-chips">
         <button v-if="directoryFilter!=='全部'" class="chip" @click="directoryFilter='全部'">{{ directoryFilter }}<Icon name="xmark"/></button>
@@ -146,14 +186,52 @@ onMounted(() => {
       </div>
       <WorkspaceGroups/>
       <p v-if="discoveryError" class="warn">{{ discoveryError }}</p>
+      <div v-if="prefs.organize.rules.newToInbox" class="inbox-dock">
+        <div class="inbox-bar">
+          <button class="footer-btn inbox-trigger" @click="openOrganizer('discovered')">
+            <Icon name="inbox"/>
+            <span>发现</span>
+            <span class="inbox-badge tabular" :class="{'is-zero': !organized.discovered.length}">{{ organized.discovered.length }}</span>
+          </button>
+          <div class="icon-bar">
+            <button class="icon-btn" title="管理发现" aria-label="管理发现" @click="openOrganizer('discovered')">
+              <Icon name="sliders"/>
+            </button>
+            <button class="icon-btn" :title="inboxOpen ? '收起' : '展开'" :aria-label="inboxOpen ? '收起' : '展开'"
+              :disabled="!organized.discovered.length" @click="inboxOpen = !inboxOpen">
+              <Icon :name="inboxOpen ? 'chevDown' : 'fwd'"/>
+            </button>
+          </div>
+        </div>
+        <div v-if="inboxOpen && organized.discovered.length" class="inbox-drawer">
+          <div class="inbox-tip">拖到上方空间可加入工作台，拖到工作区行可并入</div>
+          <div v-for="entry in organized.discovered.slice(0, 6)" :key="entry.item.id"
+            class="inbox-row" draggable="true" :class="{'is-dragging': draggingInboxId === entry.item.id}"
+            @dragstart="inboxDragStart($event, entry.item.id)" @dragend="inboxDragEnd">
+            <div class="inbox-row-main">
+              <span class="inbox-row-name truncate">{{ workspaceName(entry.item) }}</span>
+              <span class="inbox-row-meta truncate">{{ entry.item.sources.join(' / ') }} · {{ entry.item.roots.length }} 目录</span>
+            </div>
+            <span class="inbox-row-age tabular">{{ ageLabel(entry.latestTs ? new Date(entry.latestTs).toISOString() : entry.item.activity) }}</span>
+            <div class="inbox-row-ops icon-bar">
+              <button class="mini-op ok" title="加入工作台" aria-label="加入工作台" @click="addToWorkbench(entry.item.id)"><Icon name="check"/></button>
+              <button class="mini-op merge" title="并入工作区…" aria-label="并入工作区" @click="mergeModal = { kind: 'record', sourceId: entry.item.id }"><Icon name="merge"/></button>
+              <button class="mini-op del" title="忽略" aria-label="忽略" @click="ignoreWorkspaceItem(entry.item.id)"><Icon name="xmark"/></button>
+            </div>
+          </div>
+          <button v-if="organized.discovered.length > 6" class="link-btn inbox-more" @click="openOrganizer('discovered')">
+            查看全部 {{ organized.discovered.length }} 项 →
+          </button>
+        </div>
+      </div>
       <div class="sidebar-footer">
         <button class="footer-btn" :class="{'is-active':settings}" title="设置（⌘ / Ctrl + ,）" @click="settings='常规'">
           <Icon name="gear"/>设置
         </button>
       </div>
     </aside>
-    <div class="grip sidebar-grip" @pointerdown="resizeSidebar"></div>
-    <div v-show="!settings" class="main-card">
+    <div v-show="!settings && !organizerMode" class="grip sidebar-grip" @pointerdown="resizeSidebar"></div>
+    <div v-show="!settings && !organizerMode" class="main-card">
       <WorkspaceView v-if="current" :key="current.id"/>
       <div v-else class="empty" data-tauri-drag-region>
         <span v-if="discovering">正在读取本机工作区…</span>
@@ -162,8 +240,32 @@ onMounted(() => {
     </div>
     <PopupMenu v-if="menu" :actions="menu.actions"
       :style="{left:menu.x+'px',top:menu.y+'px',width:(menu.width||274)+'px'}"/>
-    <div class="toast" :class="{'is-show':notice}" role="status">{{notice}}</div>
-    <dialog ref="dialog" :class="{'space-dialog':renaming}" @cancel.prevent="cancel">
+    <div class="toast" :class="{'is-show':notice}" role="status">
+      <span>{{notice}}</span>
+      <button v-if="toastUndo" class="toast-undo" @click="runToastUndo">撤销</button>
+    </div>
+    <dialog ref="dialog" :class="{'space-dialog': renaming || mergeModal}" @cancel.prevent="cancel">
+      <template v-if="mergeModal && mergeSource">
+        <template v-if="mergeModal.kind === 'drop' && mergeTarget">
+          <h2>并入「{{ workspaceName(mergeTarget) }}」？</h2>
+          <p>将「<strong>{{ workspaceName(mergeSource) }}</strong>」（{{ mergeSource.roots.length }} 个目录）并入「{{ workspaceName(mergeTarget) }}」，并纳入原记录。不会修改磁盘文件或 Agent 配置。</p>
+          <footer>
+            <button type="button" class="action-btn" @click="cancel">取消</button>
+            <button type="button" class="send-btn" @click="confirmMerge(mergeTarget.id)">并入并纳入</button>
+          </footer>
+        </template>
+        <template v-else>
+          <h2>将「{{ workspaceName(mergeSource) }}」并入工作区</h2>
+          <p>会把目录追加到目标工作区，并纳入原记录。历史会话仍按目录保留。</p>
+          <div class="merge-choices">
+            <button v-for="cand in mergeCandidates" :key="cand.id" type="button" class="merge-choice" @click="confirmMerge(cand.id)">
+              <span class="truncate">{{ workspaceName(cand) }}</span>
+              <small class="tabular">{{ cand.roots.length }} 目录</small>
+            </button>
+          </div>
+          <footer><button type="button" class="action-btn" @click="cancel">取消</button></footer>
+        </template>
+      </template>
       <form v-if="renaming" @submit.prevent="saveWorkspaceName">
         <h2>重命名工作区</h2>
         <input autofocus required aria-label="工作区名称" placeholder="工作区名称" v-model="renaming.name">

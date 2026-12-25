@@ -44,4 +44,8 @@ defineProps<{ name: string }>()
   <svg v-else-if="name === 'preview'" aria-hidden="true" viewBox="0 0 20 20" width="16" height="16"><path d="M1.5 10Q10-2 18.5 10 10 22 1.5 10Z"/><circle cx="10" cy="10" r="2.6"/></svg>
   <svg v-else-if="name === 'diff'" aria-hidden="true" viewBox="0 0 20 20" width="16" height="16"><rect x="1.5" y="3" width="17" height="14" rx="2"/><path d="M10 3v14M4 10h3.5m5 0H16m-1.75-1.75v3.5"/></svg>
   <svg v-else-if="name === 'reset'" aria-hidden="true" viewBox="0 0 20 20" width="16" height="16"><path d="M4 8a6.5 6.5 0 1 1 .7 6M3.5 3.5V8H8"/></svg>
+  <svg v-else-if="name === 'inbox'" aria-hidden="true" viewBox="0 0 20 20" width="14.5" height="14.5"><path d="M3 11.8V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6.8l-1.3 3.7a1.2 1.2 0 0 1-1.15.85H5.45a1.2 1.2 0 0 1-1.15-.85z"/><path d="M3 11.8h3.8l1.2 1.8h4l1.2-1.8H17"/></svg>
+  <svg v-else-if="name === 'merge'" aria-hidden="true" viewBox="0 0 20 20" width="14" height="14"><circle cx="5" cy="4.5" r="1.9"/><circle cx="15" cy="4.5" r="1.9"/><circle cx="10" cy="15.5" r="1.9"/><path d="M5 6.4v1.8c0 2.8 5 3.1 5 5.4M15 6.4v1.8c0 2.8-5 3.1-5 5.4"/></svg>
+  <svg v-else-if="name === 'sparkles'" aria-hidden="true" viewBox="0 0 20 20" width="13.5" height="13.5"><path d="m10 2.2 1.9 5 5 1.9-5 1.9-1.9 5-1.9-5-5-1.9 5-1.9z"/></svg>
+  <svg v-else-if="name === 'archive'" aria-hidden="true" viewBox="0 0 20 20" width="14" height="14"><rect x="2.5" y="3.2" width="15" height="3.8" rx="1.2"/><path d="M4 7v8.5A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5V7"/><path d="M8 11h4"/></svg>
 </template>

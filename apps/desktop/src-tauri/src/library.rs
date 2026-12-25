@@ -89,6 +89,19 @@ pub fn update(app: &tauri::AppHandle, catalog: &Catalog, input: Input) -> Result
         return Ok(result);
     }
     let mut items = records.as_ref().ok_or("请先加载工作区配置")?.clone();
+    if input.op == "clearSaved" {
+        {
+            let mut registered = catalog.workspaces.lock().unwrap();
+            for item in &items {
+                registered.remove(&item.id);
+            }
+        }
+        items.clear();
+        save(&path, &items)?;
+        let result = json!(items);
+        *records = Some(items);
+        return Ok(result);
+    }
     if !input.id.is_empty() {
         let index = items
             .iter()
@@ -125,6 +138,8 @@ pub fn update(app: &tauri::AppHandle, catalog: &Catalog, input: Input) -> Result
                 sources: vec!["已保存".into()],
                 activity: None,
                 workspace_file: None,
+                agents: vec![],
+                meta: None,
             },
         );
     }

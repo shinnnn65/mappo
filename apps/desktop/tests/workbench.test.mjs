@@ -20,6 +20,8 @@ test('workspace filters combine search, directory count and origin without chang
     delete globalThis.document
   })
   const state = await vite.ssrLoadModule('/src/workbench.ts?workspace-filter')
+  state.prefs.organize.rules.newToInbox = false
+  state.prefs.organize.rules.autoSubsume = false
   const saved = { id: 'saved', name: 'Store', roots: ['/app', '/docs'], sources: ['已保存'] }
   const recent = { id: 'recent', name: 'Notes', roots: ['/notes'], sources: ['Cursor'] }
   const older = { id: 'older', name: 'Shop', roots: ['/app', '/api'], sources: ['Cursor'] }
@@ -274,6 +276,8 @@ test('visibleWorkspaces sorts by activity by default and persists manual reorder
     delete globalThis.document
   })
   const state = await vite.ssrLoadModule('/src/workbench.ts?sort-test')
+  state.prefs.organize.rules.newToInbox = false
+  state.prefs.organize.rules.autoSubsume = false
   state.saved.value = [
     { id: 's1', name: 'saved-old', roots: ['/example/old'], sources: ['已保存'] }
   ]
@@ -305,6 +309,8 @@ test('spaces persist one membership, independent order and live activity without
     delete globalThis.window
   })
   const state = await vite.ssrLoadModule('/src/workbench.ts?space-test')
+  state.prefs.organize.rules.newToInbox = false
+  state.prefs.organize.rules.dormantDays = 0
   state.detected.value = ['a', 'b', 'c'].map(id => ({
     id, name: id, roots: ['/' + id], sources: [], activity: '2026-02-03'
   }))
@@ -345,6 +351,8 @@ test('workspace aliases survive rediscovery and stay local to each ID', async t 
     delete globalThis.document
   })
   const state = await vite.ssrLoadModule('/src/workbench.ts?rename')
+  state.prefs.organize.rules.newToInbox = false
+  state.prefs.organize.rules.autoSubsume = false
   const original = { id: 'native', name: 'Original', roots: ['/one', '/two'], sources: ['Cursor'] }
   const saved = { ...original, id: 'saved', sources: ['已保存'] }
   state.saved.value = [saved]
@@ -376,6 +384,7 @@ test('dropping a workspace or space switches only the affected group to manual o
     delete globalThis.document
   })
   const state = await vite.ssrLoadModule('/src/workbench.ts?drop-test')
+  state.prefs.organize.rules.newToInbox = false
   state.detected.value = ['a', 'b', 'c', 'd'].map(id => ({
     id, name: id, roots: ['/' + id], sources: []
   }))
@@ -415,6 +424,7 @@ test('live runs are deduplicated, expire and follow the nearest shared workspace
     delete globalThis.window
   })
   const state = await vite.ssrLoadModule('/src/workbench.ts?runs')
+  state.prefs.organize.rules.newToInbox = false
   state.detected.value = [
     {id:'parent',roots:['/projects']}, {id:'one',roots:['/projects/demo','/docs']},
     {id:'two',roots:['/projects/demo']}
@@ -911,4 +921,261 @@ test('background stop queues a read behind the in-flight poll and retries delaye
   state.clearHookState('cursor')
   assert.equal(state.hookReceipts.has('cursor:stop'),false)
   assert.equal(conversation.status.value,undefined)
+})
+
+test('classifyWorkspaces enforces 4-bucket invariant, 1-hop merge hints, anti-snowball and filters', async () => {
+  const { classifyWorkspaces, defaultOrganizeRules, onboardingCandidates } = await vite.ssrLoadModule('/src/organizer.ts')
+  const now = Date.parse('2026-12-25T12:00:00Z')
+  const iso = days => new Date(now - days * 86_400_000).toISOString()
+
+  const saved = [
+    { id: 'ws-orbit', name: 'Orbit', roots: ['/code/core', '/code/ext'], sources: ['已保存'], activity: iso(0) },
+    { id: 'ws-core-pinned', name: 'CoreOnly', roots: ['/code/core'], sources: ['已保存'], activity: iso(0) }
+  ]
+  saved[0].meta = { missing: false, noise: '', roots: [
+    { path: '/code/core', missing: false, noise: '', gitKind: 'repo', branch: 'main', remote: 'example.com/demo/core', parentRepo: '' },
+    { path: '/code/ext', missing: false, noise: '', gitKind: 'repo', branch: 'main', remote: 'example.com/demo/ext', parentRepo: '' }
+  ] }
+
+  const detected = [
+    // Reordered exact subset of Orbit -> auto-included
+    { id: 'd-sub-1', name: 'ext+core', roots: ['/code/ext', '/code/core'], sources: ['Cursor 工作区'], activity: iso(1) },
+    // Single root subset -> auto-included
+    { id: 'd-sub-2', name: 'ext', roots: ['/code/ext'], sources: ['Codex 项目'], activity: iso(0) },
+    // Directly overlaps Orbit with 1 extra dir -> mergeHint targets Orbit
+    { id: 'd-ov-1', name: 'orbit-spec', roots: ['/code/core', '/code/spec'], sources: ['Cursor 工作区'], activity: iso(1) },
+    // Chained item overlaps ONLY d-ov-1 through /code/spec (NOT Orbit) -> MUST NOT snowball into Orbit!
+    { id: 'd-chain', name: 'unrelated-personal', roots: ['/code/spec', '/code/personal'], sources: ['Cursor 工作区'], activity: iso(1) },
+    // Same remote clone & linked worktree
+    { id: 'd-clone', name: 'core-sandbox', roots: ['/code/core-sandbox'], sources: ['Cursor 文件夹'], activity: iso(5),
+      meta: { missing: false, noise: '', roots: [{ path: '/code/core-sandbox', missing: false, noise: '', gitKind: 'repo', branch: 'exp', remote: 'example.com/demo/core', parentRepo: '' }] } },
+    { id: 'd-wt', name: 'core-wt', roots: ['/code/core/.worktrees/fix'], sources: ['Codex 项目'], activity: iso(1),
+      meta: { missing: false, noise: '', roots: [{ path: '/code/core/.worktrees/fix', missing: false, noise: '', gitKind: 'worktree', branch: 'fix', remote: 'example.com/demo/core', parentRepo: '/code/core' }] } },
+    // Noise & dormant & independent
+    { id: 'd-noise', name: 'tmp', roots: ['/tmp/demo'], sources: ['Cursor 文件夹'], activity: iso(2),
+      meta: { missing: false, noise: 'temp_cache', roots: [{ path: '/tmp/demo', missing: false, noise: 'temp_cache', gitKind: '', branch: '', remote: '', parentRepo: '' }] } },
+    { id: 'd-dorm', name: 'old-app', roots: ['/code/old-app'], sources: ['Cursor 文件夹'], activity: iso(45) },
+    { id: 'd-ind', name: 'notes', roots: ['/code/notes'], sources: ['Codex 项目'], activity: iso(3) },
+    // Custom space member -> automatically on workbench
+    { id: 'd-space', name: 'team-app', roots: ['/code/team-app'], sources: ['Cursor 文件夹'], activity: iso(2) }
+  ]
+
+  const summary = classifyWorkspaces({
+    saved, detected,
+    spaces: [{ id: 'custom', members: ['d-space'] }, { id: 'default', members: [] }],
+    defaultSpaceId: 'default',
+    activityMap: {},
+    organize: { onboarded: false, rules: { ...defaultOrganizeRules }, decisions: {} },
+    now
+  })
+
+  // Strict 4-bucket accounting invariant over detected items
+  const accounted = summary.benchFromDetected.length + summary.discovered.length +
+    summary.included.length + summary.ignoredDetectedCount
+  assert.equal(accounted, detected.length)
+  // Saved workspaces with subset relationship are NEVER auto-included
+  assert.equal(summary.activeSaved.length, 2)
+  assert.deepEqual(summary.included.map(s => s.item.id).sort(), ['d-sub-1', 'd-sub-2'])
+  // 1-hop merge hint picks the closest Jaccard match (CoreOnly 1/2 > Orbit 1/3), and does NOT snowball d-chain
+  const ovEntry = summary.discovered.find(e => e.item.id === 'd-ov-1')
+  const chainEntry = summary.discovered.find(e => e.item.id === 'd-chain')
+  assert.equal(ovEntry?.mergeHint?.targetWorkspace.id, 'ws-core-pinned')
+  assert.deepEqual(ovEntry?.mergeHint?.extraRoots, ['/code/spec'])
+  assert.equal(chainEntry?.mergeHint, undefined)
+  // Remote hints identify clone and linked worktree
+  assert.equal(summary.discovered.find(e => e.item.id === 'd-clone')?.remoteHint?.kind, 'clone')
+  assert.equal(summary.discovered.find(e => e.item.id === 'd-wt')?.remoteHint?.kind, 'worktree')
+  // Ignored buckets
+  assert.deepEqual(summary.ignored.filter(i => i.category === 'noise').map(i => i.item.id), ['d-noise'])
+  assert.deepEqual(summary.ignored.filter(i => i.category === 'dormant').map(i => i.item.id), ['d-dorm'])
+  assert.deepEqual(summary.benchFromDetected.map(i => i.id), ['d-space'])
+
+  // Onboarding candidates cap and preselect
+  const pick = onboardingCandidates(summary, 4)
+  assert.equal(pick.candidates.length, 4)
+  assert.ok(pick.preselectedIds.length >= 1 && pick.preselectedIds.length <= 3)
+
+  // Turning off autoSubsume releases both subset records
+  const noSubsume = classifyWorkspaces({
+    saved, detected,
+    spaces: [{ id: 'custom', members: ['d-space'] }, { id: 'default', members: [] }],
+    defaultSpaceId: 'default',
+    activityMap: {},
+    organize: { onboarded: false, rules: { ...defaultOrganizeRules, autoSubsume: false }, decisions: {} },
+    now
+  })
+  assert.equal(noSubsume.included.length, 0)
+  // Raising dormant threshold to 90 moves d-dorm back to discovered
+  const dorm90 = classifyWorkspaces({
+    saved, detected,
+    spaces: [{ id: 'custom', members: ['d-space'] }, { id: 'default', members: [] }],
+    defaultSpaceId: 'default',
+    activityMap: {},
+    organize: { onboarded: false, rules: { ...defaultOrganizeRules, dormantDays: 90 }, decisions: {} },
+    now
+  })
+  assert.equal(dorm90.dormantCount, 0)
+  assert.ok(dorm90.discovered.some(e => e.item.id === 'd-dorm'))
+})
+
+test('workbench mode deduplicates active dots, searches discovered items, and supports undo', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  globalThis.window = {
+    setTimeout: () => 0, clearTimeout() {},
+    __TAURI__: { core: { invoke: async () => false } }
+  }
+  t.after(async () => {
+    await new Promise(resolve => setImmediate(resolve))
+    delete globalThis.matchMedia
+    delete globalThis.document
+    delete globalThis.window
+  })
+  const state = await vite.ssrLoadModule('/src/workbench.ts?inbox-mode')
+  const now = Date.now()
+  state.detected.value = Array.from({ length: 7 }, (_, i) => ({
+    id: `d-${i}`, name: `proj-${i}`, roots: [`/code/proj-${i}`], sources: ['Cursor 文件夹'],
+    activity: new Date(now - i * 3600_000).toISOString()
+  }))
+  assert.equal(state.benchWorkspaces.value.length, 0)
+  state.finishOnboarding(['d-0', 'd-1'])
+  assert.equal(state.prefs.organize.onboarded, true)
+  assert.equal(state.benchWorkspaces.value.length, 2)
+  assert.equal(state.organized.value.discovered.length, 5)
+
+  // Global sidebar search finds unclaimed discovered item
+  state.search.value = 'proj-5'
+  assert.deepEqual(state.searchDiscovered.value.map(i => i.id), ['d-5'])
+  state.search.value = ''
+
+  // Ignore one workbench item and undo
+  state.ignoreWorkspaceItem('d-0')
+  assert.equal(state.benchWorkspaces.value.length, 1)
+  assert.ok(state.toastUndo.value)
+  await state.runToastUndo()
+  assert.equal(state.benchWorkspaces.value.length, 2)
+
+  // Remove non-saved item back to discovered
+  state.removeFromWorkbench('d-1')
+  assert.equal(state.benchWorkspaces.value.length, 1)
+  assert.ok(state.organized.value.discovered.some(e => e.item.id === 'd-1'))
+
+  // Active dot comparison: add a subset record sharing root with d-0
+  state.detected.value = [...state.detected.value, {
+    id: 'd-dup', name: 'proj-0-copy', roots: ['/code/proj-0'], sources: ['Codex 项目'],
+    activity: new Date(now).toISOString()
+  }]
+  state.updateRun({ agent: 'codex', nativeID: 'r1', roots: ['/code/proj-0'], status: 'running', time: now })
+  assert.equal(state.activeDotComparison.value.raw, 2)
+  assert.equal(state.activeDotComparison.value.shown, 1)
+})
+
+test('Onboarding, Organizer and Overview render simplified 4-status UI and unified terms', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  globalThis.window = { setTimeout: () => 0, clearTimeout() {} }
+  const state = await vite.ssrLoadModule('/src/workbench.ts')
+  const { default: Onboarding } = await vite.ssrLoadModule('/src/Onboarding.vue')
+  const { default: Organizer } = await vite.ssrLoadModule('/src/Organizer.vue')
+  const { default: Overview } = await vite.ssrLoadModule('/src/Overview.vue')
+  const { default: Icon } = await vite.ssrLoadModule('/src/Icon.vue')
+  const { default: AgentIcon } = await vite.ssrLoadModule('/src/AgentIcon.vue')
+
+  const prevSaved = state.saved.value
+  const prevDetected = state.detected.value
+  const prevCurrent = state.current.value
+  const prevMode = state.organizerMode.value
+  t.after(() => {
+    state.saved.value = prevSaved
+    state.detected.value = prevDetected
+    state.current.value = prevCurrent
+    state.organizerMode.value = prevMode
+    delete globalThis.matchMedia
+    delete globalThis.document
+    delete globalThis.window
+  })
+
+  state.saved.value = [{ id: 's-1', name: 'Orbit', roots: ['/code/core', '/code/ext'], sources: ['已保存'] }]
+  state.detected.value = [
+    { id: 'd-1', name: 'core', roots: ['/code/core'], sources: ['Codex 项目'], agents: ['codex'] },
+    { id: 'd-2', name: 'spec', roots: ['/code/core', '/code/spec'], sources: ['Cursor 工作区'], agents: ['cursor'] }
+  ]
+  state.current.value = state.saved.value[0]
+  state.organizerMode.value = 'onboarding'
+
+  const obApp = createSSRApp(Onboarding)
+  obApp.component('Icon', Icon).component('AgentIcon', AgentIcon)
+  const obHtml = await renderToString(obApp)
+  assert.match(obHtml, /挑几个常用项目放入工作台/)
+  assert.match(obHtml, /跳过，直接进入/)
+  assert.match(obHtml, /进入工作台/)
+
+  state.organizerMode.value = 'manage'
+  const orgApp = createSSRApp(Organizer)
+  orgApp.component('Icon', Icon).component('AgentIcon', AgentIcon)
+  const orgHtml = await renderToString(orgApp)
+  assert.match(orgHtml, /管理工作区/)
+  assert.match(orgHtml, /<span>发现<\/span>/)
+  assert.match(orgHtml, /<span>工作台<\/span>/)
+  assert.match(orgHtml, /<span>已纳入<\/span>/)
+  assert.match(orgHtml, /<span>已忽略<\/span>/)
+  assert.match(orgHtml, /可并入 Orbit/)
+  assert.doesNotMatch(orgHtml, /台面|收纳|独立保留/)
+
+  const ovApp = createSSRApp(Overview)
+  ovApp.component('Icon', Icon).component('AgentIcon', AgentIcon)
+  const ovHtml = await renderToString(ovApp)
+  assert.match(ovHtml, /已纳入的原生来源/)
+})
+
+test('resetWorkspaceLibrary clears saved state, resets rules and enters onboarding scan', async t => {
+  globalThis.matchMedia = () => ({ matches: false })
+  globalThis.document = { documentElement: { dataset: {}, style: { setProperty() {} } } }
+  const ops = []
+  globalThis.window = {
+    setTimeout: () => 0, clearTimeout() {},
+    __TAURI__: { core: { invoke: async (_, { input }) => {
+      ops.push(input.op)
+      if (input.op === 'clearSaved') return []
+      if (input.op === 'discover') return [
+        { id: 'd-a', name: 'alpha', roots: ['/code/alpha'], sources: ['Cursor 文件夹'], activity: new Date().toISOString() },
+        { id: 'd-b', name: 'beta', roots: ['/code/beta'], sources: ['Codex 项目'], activity: new Date().toISOString() }
+      ]
+      if (input.op === 'activity') return { activity: {}, statuses: [] }
+      return false
+    } } }
+  }
+  t.after(async () => {
+    await new Promise(resolve => setImmediate(resolve))
+    delete globalThis.matchMedia
+    delete globalThis.document
+    delete globalThis.window
+  })
+
+  const state = await vite.ssrLoadModule('/src/workbench.ts?reset-init')
+  state.saved.value = [{ id: 's-1', name: 'Old', roots: ['/code/old'], sources: ['已保存'] }]
+  state.prefs.spaces = [{ id: 'custom', name: 'Team', members: ['s-1'] }, { id: 'default', name: '工作区', members: [] }]
+  state.prefs.workspaceNames = { 's-1': 'Alias' }
+  state.prefs.workspaceOrder = ['s-1']
+  state.prefs.workspaceSort = 'manual'
+  state.prefs.lastWorkspace = 's-1'
+  state.prefs.organize.onboarded = true
+  state.prefs.organize.rules.newToInbox = false
+  state.prefs.organize.decisions = { 'd-a': { kind: 'archived' } }
+  state.settings.value = '工作区'
+
+  await state.resetWorkspaceLibrary()
+  assert.deepEqual(ops.slice(0, 2), ['clearSaved', 'discover'])
+  assert.deepEqual(state.saved.value, [])
+  assert.equal(state.prefs.spaces.length, 1)
+  assert.equal(state.prefs.spaces[0].id, 'default')
+  assert.deepEqual(state.prefs.workspaceNames, {})
+  assert.deepEqual(state.prefs.workspaceOrder, [])
+  assert.equal(state.prefs.workspaceSort, 'activity')
+  assert.notEqual(state.prefs.lastWorkspace, 's-1')
+  assert.equal(state.prefs.organize.onboarded, false)
+  assert.equal(state.prefs.organize.rules.newToInbox, true)
+  assert.deepEqual(state.prefs.organize.decisions, {})
+  assert.equal(state.settings.value, '')
+  assert.equal(state.organizerMode.value, 'onboarding')
 })

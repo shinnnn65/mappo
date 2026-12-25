@@ -217,6 +217,8 @@ mod tests {
             sources: vec![],
             activity: None,
             workspace_file: Some(original.clone()),
+            agents: vec![],
+            meta: None,
         };
         assert_eq!(workspace_file(base, &item).unwrap(), original);
         item.roots.reverse();

@@ -912,6 +912,65 @@ class SessionsTest(unittest.TestCase):
         self.assertIsNone(found)
         self.assertEqual(candidates, [])
 
+    def test_desktop_bridge_attaches_organizer_metadata(self):
+        # Create a real repo with origin remote and a linked worktree
+        repo = self.home / "Code" / "orbit-core"
+        (repo / ".git").mkdir(parents=True)
+        (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+        (repo / ".git" / "config").write_text(
+            '[remote "origin"]\n\turl = git@example.com:Demo/Orbit-Core.git\n'
+        )
+        wt = self.home / "Code" / "orbit-core-wt"
+        wt.mkdir()
+        wt_git = repo / ".git" / "worktrees" / "orbit-core-wt"
+        wt_git.mkdir(parents=True)
+        (wt_git / "commondir").write_text("../..\n")
+        (wt_git / "HEAD").write_text("ref: refs/heads/fix/log\n")
+        (wt / ".git").write_text(f"gitdir: {wt_git}\n")
+
+        missing_dir = self.home / "Code" / "gone-project"
+        temp_dir = Path("/tmp/mappo-test-temp-dir")
+        base = SUPPORT / EDITORS["cursor"] / "User/workspaceStorage"
+        for idx, path in enumerate((repo, wt, missing_dir, temp_dir)):
+            self.write(base / f"ws-{idx}/workspace.json", json.dumps({"folder": path.as_uri()}))
+
+        root = Path(__file__).resolve().parents[1]
+        source = root / "apps/desktop/bridge/discover.py"
+        bundle = self.home / "bundle-meta"
+        bundle.mkdir()
+        shutil.copyfile(source, bundle / "discover.py")
+        subprocess.run(
+            [sys.executable, "-B", root / "scripts/build_release.py", bundle / "mappo.pyz"],
+            check=True,
+        )
+        env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home))
+        env.pop("MAPPO_CUSTOM_TOOLS", None)
+
+        for script in (source, bundle / "discover.py"):
+            with self.subTest(script=script):
+                items = json.loads(subprocess.check_output(
+                    [sys.executable, "-IB", script], cwd=self.home, env=env
+                ))
+                by_root = {item["roots"][0]: item for item in items if len(item["roots"]) == 1}
+                repo_item = by_root[str(repo.resolve())]
+                self.assertIn("cursor", repo_item["agents"])
+                self.assertFalse(repo_item["meta"]["missing"])
+                self.assertEqual(repo_item["meta"]["noise"], "")
+                self.assertEqual(repo_item["meta"]["roots"][0]["remote"], "example.com/demo/orbit-core")
+                self.assertEqual(repo_item["meta"]["roots"][0]["branch"], "main")
+
+                wt_item = by_root[str(wt.resolve())]
+                self.assertEqual(wt_item["meta"]["roots"][0]["gitKind"], "worktree")
+                self.assertEqual(wt_item["meta"]["roots"][0]["branch"], "fix/log")
+                self.assertEqual(wt_item["meta"]["roots"][0]["remote"], "example.com/demo/orbit-core")
+
+                gone_item = by_root[str(missing_dir)]
+                self.assertTrue(gone_item["meta"]["missing"])
+                self.assertEqual(gone_item["meta"]["noise"], "missing_project")
+
+                tmp_item = by_root[str(temp_dir.resolve())]
+                self.assertEqual(tmp_item["meta"]["noise"], "temp_cache")
+
 
 if __name__ == "__main__":
     unittest.main()

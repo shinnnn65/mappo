@@ -1,3 +1,19 @@
+export interface RootMeta {
+  path: string
+  missing: boolean
+  noise: string
+  gitKind: string
+  branch: string
+  remote: string
+  parentRepo: string
+}
+
+export interface WorkspaceMeta {
+  missing: boolean
+  noise: string
+  roots: RootMeta[]
+}
+
 export interface Workspace {
   id: string
   name: string
@@ -5,6 +21,8 @@ export interface Workspace {
   sources: string[]
   activity?: string
   workspaceFile?: string
+  agents?: string[]
+  meta?: WorkspaceMeta
 }
 
 export interface Change {
@@ -94,6 +112,7 @@ interface Operations {
   library: { items: Workspace[]; prefs: Record<string, unknown> | null; location: string }
   save: Workspace[]
   forget: Workspace[]
+  clearSaved: Workspace[]
   reveal: null
   settings: null
   generated: null

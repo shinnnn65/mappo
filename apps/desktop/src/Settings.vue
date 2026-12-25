@@ -2,7 +2,8 @@
 import { computed, ref, reactive, watch } from 'vue'
 import { request, type HookConfig, type Workspace } from './bridge'
 import { settings, saved, detected, workspaceName, current, workspaces, openWorkspace, revealWorkspace, prefs, defaults, choose, edit, discover, discovering,
-  agents, hookAgents, label, tabs, toast, configPath, hookReceipts, clearHookState } from './workbench'
+  agents, hookAgents, label, tabs, toast, configPath, hookReceipts, clearHookState,
+  organized, openOrganizer, resetOrganizeRules, resetWorkspaceLibrary, activeDotComparison } from './workbench'
 import { confirmAction } from './menu'
 import AgentIcon from './AgentIcon.vue'
 const query = ref('')
@@ -100,10 +101,18 @@ function forget(w:Workspace) {
   })
 }
 function reset() {
-  confirmAction('重置应用偏好？','恢复默认外观、应用、变更显示、启动和监听选项，保留已保存的工作区。',() => {
+  confirmAction('重置应用偏好？','恢复默认外观、应用、变更显示、启动、监听和整理规则，保留已保存的工作区与整理决定。',() => {
     Object.assign(prefs,defaults)
+    resetOrganizeRules()
     toast('已重置应用偏好')
   })
+}
+function confirmInitialize() {
+  confirmAction(
+    '初始化全部工作区？',
+    '将清空 Mappo 中已保存的工作区、自定义空间、本地别名和全部整理决定，恢复默认整理规则，并立即重新扫描进入首次引导。不会修改磁盘文件、Git 仓库、会话记录或各 Agent 原生配置。',
+    () => resetWorkspaceLibrary()
+  )
 }
 </script>
 <template>
@@ -186,9 +195,50 @@ function reset() {
         <template v-else-if="settings==='工作区'">
           <div class="settings-card">
             <div class="settings-row">
-              <div class="grow"><strong>本机工作区概览</strong><span>已保存 {{saved.length}} 个，自动发现 {{detected.length}} 个</span></div>
+              <div class="grow"><strong>本机工作区概览</strong><span class="tabular">工作台 {{organized.benchWorkspaces.length}} 个 · 发现 {{organized.discovered.length}} 个 · 已纳入 {{organized.included.length}} 个</span></div>
               <button class="action-btn" @click="choose">选择目录…</button>
-              <button class="action-btn" :disabled="discovering" @click="discover">重新扫描</button>
+              <button class="action-btn" :disabled="discovering" @click="discover(false)">重新扫描</button>
+            </div>
+          </div>
+          <div class="settings-card">
+            <div class="settings-row"><div><strong>整理规则</strong><span>控制「发现」「已纳入」「已忽略」的分流方式，修改后立即重算</span></div></div>
+            <div class="settings-row">
+              <div><strong>新发现处理方式</strong><span>未加入工作台的自动发现记录放入底部「发现」，或直接显示在工作台</span></div>
+              <div class="seg">
+                <button :class="{'is-active':prefs.organize.rules.newToInbox}" @click="prefs.organize.rules.newToInbox=true">放入「发现」</button>
+                <button :class="{'is-active':!prefs.organize.rules.newToInbox}" @click="prefs.organize.rules.newToInbox=false">直接显示在工作台</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div><strong>自动纳入已被包含的记录</strong><span>全部目录已被工作台中的某个工作区包含（不区分顺序）时自动纳入，不重复占侧栏或亮角标；仅作用于未加入的发现记录</span></div>
+              <button class="toggle" role="switch" :aria-checked="prefs.organize.rules.autoSubsume" :class="{'is-on':prefs.organize.rules.autoSubsume}" @click="prefs.organize.rules.autoSubsume=!prefs.organize.rules.autoSubsume"></button>
+            </div>
+            <div class="settings-row">
+              <div><strong>自动忽略噪声与失效路径</strong><span>自动忽略 /、系统临时目录、通用主目录及磁盘已不存在的路径</span></div>
+              <button class="toggle" role="switch" :aria-checked="prefs.organize.rules.filterNoise" :class="{'is-on':prefs.organize.rules.filterNoise}" @click="prefs.organize.rules.filterNoise=!prefs.organize.rules.filterNoise"></button>
+            </div>
+            <label class="settings-row">
+              <div><strong>长期未用自动忽略阈值</strong><span>超过阈值无会话或原生活动的发现记录自动移入「已忽略」</span></div>
+              <select v-model.number="prefs.organize.rules.dormantDays">
+                <option :value="14">14 天</option>
+                <option :value="30">30 天（默认）</option>
+                <option :value="90">90 天</option>
+                <option :value="0">关闭</option>
+              </select>
+            </label>
+            <div class="settings-row">
+              <div><strong>标记同 Git 远端的副本与工作树</strong><span>在「发现」列表中为同一远端 URL 的其他 clone 与关联工作树显示提示标签</span></div>
+              <button class="toggle" role="switch" :aria-checked="prefs.organize.rules.clusterRemotes" :class="{'is-on':prefs.organize.rules.clusterRemotes}" @click="prefs.organize.rules.clusterRemotes=!prefs.organize.rules.clusterRemotes"></button>
+            </div>
+            <div class="settings-row">
+              <div class="grow"><span class="tabular">当前结果：发现 {{organized.discovered.length}} · 工作台 {{organized.benchWorkspaces.length}} · 已纳入 {{organized.included.length}} · 已忽略 {{organized.ignored.length}} · 活跃角标 {{activeDotComparison.raw}} → {{activeDotComparison.shown}}</span></div>
+            </div>
+            <div class="settings-row support-links">
+              <button class="action-btn" @click="openOrganizer('discovered')">管理发现</button>
+              <button class="action-btn" @click="openOrganizer('included')">查看已纳入 ({{organized.included.length}})</button>
+              <button class="action-btn" @click="openOrganizer('ignored')">查看已忽略 ({{organized.ignored.length}})</button>
+              <button class="link-btn" @click="openOrganizer('discovered', true)">重新进入首次引导</button>
+              <button class="action-btn danger" :disabled="discovering" @click="confirmInitialize">一键初始化…</button>
             </div>
           </div>
           <div class="settings-card">

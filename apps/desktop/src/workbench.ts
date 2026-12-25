@@ -1,5 +1,9 @@
 import { computed, reactive, ref, shallowRef, watch, watchEffect } from 'vue'
 import { nameOf, request, type Workspace, type Tree, type Change, type RunEvent, type RunStatus, type Session } from './bridge'
+import {
+  classifyWorkspaces, defaultOrganizeRules, normalizeOrganizePrefs,
+  type OrganizeStatusTab
+} from './organizer'
 
 export const tabs = ['变更', '会话', '概览', '文件']
 export const icons = ['branch', 'chat', 'grid', 'doc']
@@ -28,8 +32,15 @@ export const defaults = {
 export const prefs = reactive({
   ...defaults, lastWorkspace: '',
   workspaceNames: {} as Record<string, string>,
-  spaces: [{ id: defaultSpace, name: '工作区', members: [] }] as Space[]
+  spaces: [{ id: defaultSpace, name: '工作区', members: [] }] as Space[],
+  organize: normalizeOrganizePrefs(undefined)
 })
+export const organizerMode = ref<'' | 'onboarding' | 'manage'>('')
+export const organizerTab = ref<OrganizeStatusTab>('discovered')
+export const inboxOpen = ref(false)
+export const draggingInboxId = ref('')
+export const mergeModal = ref<{ kind: 'record' | 'workspace' | 'drop'; sourceId: string; targetId?: string }>()
+export const scanStep = ref(0)
 export const saved = shallowRef<Workspace[]>([])
 export const detected = shallowRef<Workspace[]>([])
 export const workspaces = computed(() => [...saved.value, ...detected.value])
@@ -65,6 +76,15 @@ export const directoryFilter = ref<typeof directoryOptions[number]>('全部')
 export const sourceFilter = ref<typeof sourceOptions[number]>('全部')
 const activity = shallowRef<Record<string, string>>({})
 export const currentActivity = computed(() => current.value && activity.value[current.value.id])
+export const organized = computed(() => classifyWorkspaces({
+  saved: saved.value,
+  detected: detected.value,
+  spaces: prefs.spaces,
+  defaultSpaceId: defaultSpace,
+  activityMap: activity.value,
+  organize: prefs.organize
+}))
+export const benchWorkspaces = computed(() => organized.value.benchWorkspaces)
 let loadingActivity = false
 let refreshQueued = false
 export async function refreshActivity() {
@@ -91,7 +111,7 @@ const byActivity = computed(() => {
   const fallback = new Map(detected.value.map(w => [w.roots.join('\0'), w.activity]))
   const native = (w: Workspace) => w.activity || fallback.get(w.roots.join('\0')) || ''
   const times = activity.value
-  return [...workspaces.value].sort((a, b) => {
+  return [...benchWorkspaces.value].sort((a, b) => {
     if (times[a.id] || times[b.id]) return (times[b.id] || '').localeCompare(times[a.id] || '')
     return native(b).localeCompare(native(a))
   })
@@ -183,6 +203,14 @@ export const visibleSpaces = computed(() => {
   }))
 })
 export const visibleWorkspaces = computed(() => visibleSpaces.value.flatMap(group => group.items))
+export const searchDiscovered = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  if (!query || !prefs.organize.rules.newToInbox) return []
+  return organized.value.discovered
+    .filter(entry => matchesWorkspace(entry.item, query))
+    .slice(0, 12)
+    .map(entry => entry.item)
+})
 export function clearWorkspaceFilters() {
   directoryFilter.value = '全部'
   sourceFilter.value = '全部'
@@ -266,7 +294,7 @@ export function expireRuns(now: number) {
   for (const [key, until] of retired) if (until <= now) retired.delete(key)
 }
 const knownTrees = reactive(new Map<string, string[]>())
-export const workspaceRuns = computed(() => {
+function computeWorkspaceRuns(targets: Workspace[]) {
   const result = new Map<string, { count: number; waiting: boolean }>()
   for (const run of runs.values()) {
     if (!isActive(run.status)) continue
@@ -274,7 +302,7 @@ export const workspaceRuns = computed(() => {
     for (const path of run.roots) {
       let best = -1
       const matches = new Set<string>()
-      for (const item of workspaces.value) {
+      for (const item of targets) {
         for (const root of [...item.roots, ...(knownTrees.get(item.id) || [])]) {
           if (root.length < best || !contains(root, path)) continue
           if (root.length > best) matches.clear()
@@ -292,7 +320,17 @@ export const workspaceRuns = computed(() => {
     }
   }
   return result
+}
+export const workspaceRuns = computed(() => {
+  const targets = current.value && !benchWorkspaces.value.some(w => w.id === current.value!.id)
+    ? [...benchWorkspaces.value, current.value]
+    : benchWorkspaces.value
+  return computeWorkspaceRuns(targets)
 })
+export const activeDotComparison = computed(() => ({
+  raw: computeWorkspaceRuns(workspaces.value).size,
+  shown: computeWorkspaceRuns(benchWorkspaces.value).size
+}))
 export const sessionRunCount = computed(() =>
   current.value ? workspaceRuns.value.get(current.value.id)?.count || 0 : 0)
 export const drafts = reactive(new Map<string, string>())
@@ -307,10 +345,28 @@ watchEffect(() => {
 })
 
 let timer = 0
-export function toast(text: string) {
+export const toastUndo = shallowRef<{ label: string; run: () => void | Promise<void> }>()
+export function toast(text: string, undo?: { label: string; run: () => void | Promise<void> }) {
   notice.value = text
+  toastUndo.value = undo
   clearTimeout(timer)
-  timer = window.setTimeout(() => notice.value = '', 2700)
+  timer = window.setTimeout(() => {
+    notice.value = ''
+    toastUndo.value = undefined
+  }, undo ? 4500 : 2700)
+}
+export async function runToastUndo() {
+  const pendingUndo = toastUndo.value
+  toastUndo.value = undefined
+  notice.value = ''
+  clearTimeout(timer)
+  if (!pendingUndo) return
+  try {
+    await pendingUndo.run()
+    toast('已撤销：' + pendingUndo.label)
+  } catch (error) {
+    toast(String(error))
+  }
 }
 export async function copy(name: string) {
   await request('copy', '', { name })
@@ -522,19 +578,32 @@ export function revealWorkspace(item: Workspace) {
   }
   openWorkspace(item)
 }
-export async function discover() {
+export async function discover(initialStartup = false) {
   if (discovering.value) return
   discovering.value = true
   discoveryError.value = ''
+  scanStep.value = 1
+  const t1 = window.setTimeout(() => { if (discovering.value) scanStep.value = 2 }, 320)
+  const t2 = window.setTimeout(() => { if (discovering.value) scanStep.value = 3 }, 680)
   try {
     detected.value = await request('discover')
     await refreshActivity()
     const target = current.value?.id || (prefs.restoreLastWorkspace ? prefs.lastWorkspace : '')
-    openWorkspace(workspaces.value.find(w => w.id === target) || byActivity.value[0])
+    const pool = benchWorkspaces.value.length ? benchWorkspaces.value : workspaces.value
+    openWorkspace(pool.find(w => w.id === target) || byActivity.value[0] || workspaces.value[0])
+    if (initialStartup && !prefs.organize.onboarded && organized.value.discovered.length > 0 && detected.value.length >= 2) {
+      organizerTab.value = 'discovered'
+      organizerMode.value = 'onboarding'
+    } else if (initialStartup && organizerMode.value === 'onboarding') {
+      organizerMode.value = ''
+    }
   } catch (error) {
     discoveryError.value = String(error)
     if (!current.value) openWorkspace(saved.value[0])
   } finally {
+    clearTimeout(t1)
+    clearTimeout(t2)
+    scanStep.value = 0
     discovering.value = false
   }
 }
@@ -570,16 +639,265 @@ export async function init() {
     const stored = localStorage.getItem('preferences')
     const appearance = localStorage.getItem('appearance')
     const prior = appearance === 'dark' ? '深色' : appearance === 'light' ? '浅色' : '系统'
-    Object.assign(prefs, data.prefs || (stored ? JSON.parse(stored) : {appearance: prior}))
-  if (prefs.changeView !== 'flat') prefs.changeView = 'tree'
-    watch(prefs, () => localStorage.setItem('preferences', JSON.stringify(prefs)), { immediate: true })
+    const loaded = data.prefs || (stored ? JSON.parse(stored) : {appearance: prior})
+    Object.assign(prefs, loaded)
+    prefs.organize = normalizeOrganizePrefs(loaded.organize)
+    if (prefs.changeView !== 'flat') prefs.changeView = 'tree'
+    watch(prefs, () => localStorage.setItem('preferences', JSON.stringify(prefs)), { immediate: true, deep: true })
   } catch (error) { toast(String(error)) }
-  await discover()
+  if (!prefs.organize.onboarded) {
+    organizerTab.value = 'discovered'
+    organizerMode.value = 'onboarding'
+  }
+  await discover(true)
   const updateActivity = () => {
     if (!document.hidden && !settings.value && workspaces.value.length) void refreshActivity()
   }
   document.addEventListener('visibilitychange', updateActivity)
   window.setInterval(updateActivity, 15000)
+}
+export function openOrganizer(tabName?: OrganizeStatusTab, onboarding = false) {
+  settings.value = ''
+  if (tabName) organizerTab.value = tabName
+  organizerMode.value = onboarding ? 'onboarding' : 'manage'
+}
+export function closeOrganizer() {
+  organizerMode.value = ''
+}
+function snapshotDecisions() {
+  return JSON.parse(JSON.stringify(prefs.organize.decisions)) as typeof prefs.organize.decisions
+}
+function snapshotSpaces() {
+  return prefs.spaces.map(s => ({ ...s, members: [...s.members] }))
+}
+function restoreSpaces(snapshot: Space[]) {
+  prefs.spaces = snapshot.map(s => ({ ...s, members: [...s.members] }))
+}
+export function moveWorkspaceToSpace(id: string, spaceId: string) {
+  const prev = snapshotSpaces()
+  for (const space of prefs.spaces) {
+    space.members = space.members.filter(key => key !== id)
+    if (space.id === spaceId && spaceId !== defaultSpace) space.members.push(id)
+  }
+  const target = prefs.spaces.find(s => s.id === spaceId)
+  const item = workspaces.value.find(w => w.id === id)
+  toast(`已将「${workspaceName(item) || id}」移入「${target?.name || '工作区'}」`, {
+    label: '移动工作区',
+    run: () => restoreSpaces(prev)
+  })
+}
+export function finishOnboarding(selectedIds?: string[]) {
+  prefs.organize.onboarded = true
+  const toClaim = selectedIds?.length
+    ? selectedIds
+    : (!benchWorkspaces.value.length ? organized.value.discovered.slice(0, 5).map(e => e.item.id) : [])
+  for (const id of toClaim) {
+    prefs.organize.decisions[id] = { kind: 'claimed', spaceId: defaultSpace }
+  }
+  organizerMode.value = ''
+  const preferred = toClaim.length ? workspaces.value.find(w => w.id === toClaim[0]) : undefined
+  if (preferred) {
+    openWorkspace(preferred)
+  } else if (!current.value || !benchWorkspaces.value.some(w => w.id === current.value?.id)) {
+    openWorkspace(byActivity.value[0] || workspaces.value[0])
+  }
+}
+export function addToWorkbench(id: string, spaceId = defaultSpace) {
+  const item = workspaces.value.find(w => w.id === id)
+  const prevDecisions = snapshotDecisions()
+  const prevSpaces = snapshotSpaces()
+  prefs.organize.decisions[id] = { kind: 'claimed', spaceId }
+  for (const space of prefs.spaces) {
+    space.members = space.members.filter(key => key !== id)
+    if (space.id === spaceId && spaceId !== defaultSpace) space.members.push(id)
+  }
+  const target = prefs.spaces.find(s => s.id === spaceId)
+  toast(`已加入工作台：${workspaceName(item) || id}${spaceId !== defaultSpace ? ' · ' + (target?.name || '') : ''}`, {
+    label: '加入工作台',
+    run: () => {
+      prefs.organize.decisions = prevDecisions
+      restoreSpaces(prevSpaces)
+    }
+  })
+}
+export function removeFromWorkbench(id: string) {
+  const item = workspaces.value.find(w => w.id === id)
+  const prevDecisions = snapshotDecisions()
+  const prevSpaces = snapshotSpaces()
+  delete prefs.organize.decisions[id]
+  for (const space of prefs.spaces) {
+    space.members = space.members.filter(key => key !== id)
+  }
+  if (current.value?.id === id) {
+    openWorkspace(benchWorkspaces.value.find(w => w.id !== id))
+  }
+  toast(`已移出工作台：${workspaceName(item) || id}`, {
+    label: '移回发现',
+    run: () => {
+      prefs.organize.decisions = prevDecisions
+      restoreSpaces(prevSpaces)
+    }
+  })
+}
+export function promoteIncludedToWorkbench(id: string) {
+  const item = workspaces.value.find(w => w.id === id)
+  const prevDecisions = snapshotDecisions()
+  prefs.organize.decisions[id] = { kind: 'pinned' }
+  toast(`已放到工作台：${workspaceName(item) || id}`, {
+    label: '放到工作台',
+    run: () => { prefs.organize.decisions = prevDecisions }
+  })
+}
+export function ignoreWorkspaceItem(id: string) {
+  const item = workspaces.value.find(w => w.id === id)
+  const prevDecisions = snapshotDecisions()
+  const prevCurrent = current.value
+  prefs.organize.decisions[id] = { kind: 'archived' }
+  if (current.value?.id === id) {
+    openWorkspace(benchWorkspaces.value.find(w => w.id !== id))
+  }
+  toast(`已忽略：${workspaceName(item) || id}`, {
+    label: '忽略工作区',
+    run: () => {
+      prefs.organize.decisions = prevDecisions
+      if (prevCurrent) current.value = prevCurrent
+    }
+  })
+}
+export function restoreWorkspaceItem(id: string) {
+  const item = workspaces.value.find(w => w.id === id)
+  const prevDecisions = snapshotDecisions()
+  delete prefs.organize.decisions[id]
+  toast(`已恢复到「发现」：${workspaceName(item) || id}`, {
+    label: '恢复工作区',
+    run: () => { prefs.organize.decisions = prevDecisions }
+  })
+}
+export function restoreAllIgnored(ids: string[]) {
+  if (!ids.length) return
+  const prevDecisions = snapshotDecisions()
+  for (const id of ids) delete prefs.organize.decisions[id]
+  toast(`已恢复 ${ids.length} 项到「发现」`, {
+    label: '批量恢复',
+    run: () => { prefs.organize.decisions = prevDecisions }
+  })
+}
+export function includeWorkspaceItem(id: string, workspaceId: string, reason: string) {
+  const item = workspaces.value.find(w => w.id === id)
+  const prevDecisions = snapshotDecisions()
+  prefs.organize.decisions[id] = { kind: 'subsumed', workspaceId, reason }
+  toast(`已纳入「${workspaceName(item) || id}」`, {
+    label: '纳入工作区',
+    run: () => { prefs.organize.decisions = prevDecisions }
+  })
+}
+export function batchAddToWorkbench(ids: string[], spaceId = defaultSpace) {
+  if (!ids.length) return
+  const prevDecisions = snapshotDecisions()
+  const prevSpaces = snapshotSpaces()
+  for (const id of ids) {
+    prefs.organize.decisions[id] = { kind: 'claimed', spaceId }
+    for (const space of prefs.spaces) {
+      space.members = space.members.filter(key => key !== id)
+      if (space.id === spaceId && spaceId !== defaultSpace) space.members.push(id)
+    }
+  }
+  const target = prefs.spaces.find(s => s.id === spaceId)
+  toast(`已将 ${ids.length} 项加入工作台${spaceId !== defaultSpace ? ' · ' + (target?.name || '') : ''}`, {
+    label: '批量加入工作台',
+    run: () => {
+      prefs.organize.decisions = prevDecisions
+      restoreSpaces(prevSpaces)
+    }
+  })
+}
+export function batchIgnoreItems(ids: string[]) {
+  if (!ids.length) return
+  const prevDecisions = snapshotDecisions()
+  for (const id of ids) prefs.organize.decisions[id] = { kind: 'archived' }
+  toast(`已忽略 ${ids.length} 项`, {
+    label: '批量忽略',
+    run: () => { prefs.organize.decisions = prevDecisions }
+  })
+}
+export async function mergeIntoExistingWorkspace(sourceIds: string[], targetWs: Workspace, extraRoots?: string[]) {
+  const prevDecisions = snapshotDecisions()
+  const prevSpaces = snapshotSpaces()
+  const prevNames = { ...prefs.workspaceNames }
+  const isSaved = saved.value.some(w => w.id === targetWs.id)
+  const prevSavedRoots = isSaved ? [...targetWs.roots] : []
+  const mergedRoots = [...targetWs.roots]
+  const addRoots = extraRoots ?? sourceIds.flatMap(id => workspaces.value.find(w => w.id === id)?.roots || [])
+  for (const root of addRoots) {
+    if (!mergedRoots.includes(root)) mergedRoots.push(root)
+  }
+
+  let finalId = targetWs.id
+  let createdNew = false
+  if (mergedRoots.length !== targetWs.roots.length || !isSaved) {
+    if (isSaved) {
+      saved.value = await request('save', '', { id: targetWs.id, name: targetWs.name, roots: mergedRoots })
+    } else {
+      const alias = prefs.workspaceNames[targetWs.id]
+      saved.value = await request('save', '', { id: '', name: alias || targetWs.name, roots: mergedRoots })
+      finalId = saved.value[0].id
+      createdNew = true
+      for (const space of prefs.spaces) {
+        if (space.members.includes(targetWs.id)) {
+          space.members = space.members.filter(key => key !== targetWs.id)
+          space.members.push(finalId)
+        }
+      }
+      if (alias) prefs.workspaceNames[finalId] = alias
+      prefs.organize.decisions[targetWs.id] = { kind: 'subsumed', workspaceId: finalId, reason: '转为已保存工作区' }
+    }
+  }
+
+  const labelName = workspaceName(targetWs)
+  for (const sid of sourceIds) {
+    if (sid !== finalId) {
+      prefs.organize.decisions[sid] = { kind: 'subsumed', workspaceId: finalId, reason: `已并入 ${labelName}` }
+    }
+  }
+  if (sourceIds.includes(current.value?.id || '') || createdNew) {
+    const nextTarget = saved.value.find(w => w.id === finalId)
+    if (nextTarget) current.value = nextTarget
+  }
+  void refreshActivity()
+  toast(`已并入「${labelName}」并纳入原记录`, {
+    label: `并入 ${labelName}`,
+    run: async () => {
+      if (createdNew) {
+        saved.value = await request('forget', '', { id: finalId })
+      } else if (isSaved && mergedRoots.length !== prevSavedRoots.length) {
+        saved.value = await request('save', '', { id: targetWs.id, name: targetWs.name, roots: prevSavedRoots })
+      }
+      prefs.organize.decisions = prevDecisions
+      restoreSpaces(prevSpaces)
+      prefs.workspaceNames = prevNames
+    }
+  })
+}
+export function resetOrganizeRules() {
+  prefs.organize.rules = { ...defaultOrganizeRules }
+}
+export async function resetWorkspaceLibrary() {
+  saved.value = await request('clearSaved')
+  prefs.spaces = [{ id: defaultSpace, name: '工作区', members: [] }]
+  prefs.workspaceNames = {}
+  prefs.workspaceOrder = []
+  prefs.workspaceSort = 'activity'
+  prefs.lastWorkspace = ''
+  prefs.organize = normalizeOrganizePrefs(undefined)
+  search.value = ''
+  clearWorkspaceFilters()
+  inboxOpen.value = false
+  settings.value = ''
+  detected.value = []
+  current.value = undefined
+  organizerTab.value = 'discovered'
+  organizerMode.value = 'onboarding'
+  await discover(true)
 }
 export function edit(item: Workspace) {
   editing.value = { ...item, name: workspaceName(item), id: saved.value.some(w => w.id === item.id) ? item.id : '', roots: [...item.roots] }

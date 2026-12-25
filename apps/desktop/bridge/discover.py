@@ -11,8 +11,9 @@ resources = Path(__file__).resolve().parent
 archive = resources / "mappo.pyz"
 sys.path.insert(0, str(archive if archive.exists() else resources.parents[2] / "src"))
 
+from mappo.core.classify import classify_project, detect_git_info
 from mappo.core.engine import discover
-from mappo.core.models import activity_time, root_path, stable_id
+from mappo.core.models import activity_time, path_state, root_path, stable_id
 from mappo.providers.cursor import cursor_session_headers
 from mappo.sessions.handoff import list_sessions
 from mappo.sessions.providers import PROVIDERS
@@ -168,9 +169,55 @@ def latest_session_activity(statuses=None, known=None):
     return latest
 
 
+def _normalize_remote(url):
+    text = (url or "").strip()
+    if not text:
+        return ""
+    for prefix in ("ssh://", "https://", "http://", "git://"):
+        if text.lower().startswith(prefix):
+            text = text[len(prefix):]
+            break
+    if "@" in text:
+        head, tail = text.split("@", 1)
+        if "/" not in head and ":" not in head:
+            text = tail
+    if ":" in text:
+        host, path = text.split(":", 1)
+        if "/" not in host and not path.isdigit():
+            text = f"{host}/{path}"
+    text = text.rstrip("/")
+    if text.lower().endswith(".git"):
+        text = text[:-4]
+    return text.lower()
+
+
+def _inspect_root(root, home, cache):
+    cached = cache.get(root)
+    if cached is not None:
+        return cached
+    status = path_state(root)
+    asset_kind, asset_reason, _ = classify_project({"path": root, "status": status}, home=home)
+    missing = status in ("missing", "inaccessible", "not-directory")
+    noise = asset_reason if asset_kind == "noise" else ("missing_project" if status == "missing" else "")
+    git = detect_git_info(root, status=status, home=home) if status == "directory" and asset_kind != "noise" else None
+    meta = {
+        "path": root,
+        "missing": missing,
+        "noise": noise,
+        "gitKind": (git or {}).get("kind") or "",
+        "branch": (git or {}).get("branch") or "",
+        "remote": _normalize_remote((git or {}).get("remote_url") or ""),
+        "parentRepo": (git or {}).get("parent_repo") or "",
+    }
+    cache[root] = meta
+    return meta
+
+
 def workspaces():
     inventory, agents, _ = discover()
     names = {item["agent"]: item["display_name"] for item in agents}
+    home = Path.home().resolve()
+    root_cache = {}
     result = {}
     for row in inventory.records.values():
         if row["kind"] != "native" or row.get("managed_roots"):
@@ -190,6 +237,7 @@ def workspaces():
                 "name": name,
                 "roots": roots,
                 "sources": [],
+                "agents": [],
                 "activity": "",
                 "workspaceFile": ws_file,
                 "_named_from_file": bool(ws_file and row["name"]),
@@ -204,9 +252,20 @@ def workspaces():
         source = _describe_source(row, names)
         if source not in workspace["sources"]:
             workspace["sources"].append(source)
+        agent = row.get("agent") or ""
+        if agent and agent not in workspace["agents"]:
+            workspace["agents"].append(agent)
         workspace["activity"] = max(workspace["activity"], row["last_activity"] or "")
     for item in result.values():
         item.pop("_named_from_file", None)
+        root_meta = [_inspect_root(root, home, root_cache) for root in item["roots"]]
+        all_missing = bool(root_meta) and all(m["missing"] for m in root_meta)
+        ws_noise = root_meta[0]["noise"] if root_meta and all(m["noise"] for m in root_meta) else ""
+        item["meta"] = {
+            "missing": all_missing,
+            "noise": ws_noise,
+            "roots": root_meta,
+        }
     return sorted(result.values(), key=lambda item: item["activity"], reverse=True)
 
 

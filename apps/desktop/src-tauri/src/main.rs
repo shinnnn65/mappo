@@ -46,6 +46,10 @@ struct Workspace {
     activity: Option<String>,
     #[serde(rename = "workspaceFile")]
     workspace_file: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    agents: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    meta: Option<Value>,
 }
 
 struct Snapshot {
@@ -166,7 +170,9 @@ fn execute(app: tauri::AppHandle, input: Input) -> Result<Value, String> {
                 .map_err(|_| "无法打开浏览器")?;
             return Ok(Value::Null);
         }
-        "library" | "save" | "forget" => return library::update(&app, &catalog, input),
+        "library" | "save" | "forget" | "clearSaved" => {
+            return library::update(&app, &catalog, input)
+        }
         "settings" => {
             return launch::reveal(&[app.path().app_config_dir().map_err(|_| "配置目录不可用")?])
         }
@@ -467,6 +473,8 @@ fn session_activity_uses_nearest_root_and_shared_members() {
             sources: vec![],
             activity: None,
             workspace_file: None,
+            agents: vec![],
+            meta: None,
         });
     }
     let times = HashMap::from([
